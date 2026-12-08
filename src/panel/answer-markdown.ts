@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { monaco } from './monaco-setup'
+import { monaco } from '../shared/monaco-setup'
 import {
   hideStreamingWalkthroughs,
   mountWalkthroughs,

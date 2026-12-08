@@ -1,13 +1,13 @@
 import './editor.css'
-import { monaco } from './monaco-setup'
+import { monaco } from '../shared/monaco-setup'
 import { captureSelection, installExplainMenu } from './selection-action'
-import { createExplainPane } from './explain-pane'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
-import { BASE_FONT_SIZE, installZoom, setHintScale } from './editor-zoom'
-import { registerGodotLanguages } from './godot-languages'
+import { BASE_FONT_SIZE, installEditorZoom, setHintScale } from './editor-zoom'
+import { createEditorNotice, REVEAL_FAILED_NOTICE } from './editor-notice'
+import { registerGodotLanguages } from '../shared/godot-languages'
 import { rememberLanguage, rememberedLanguage } from './language-memory'
-import type { ConversationSnapshot, ExplainMode, LocatedFile, Provider } from '../protocol'
+import type { ExplainMode, LocatedFile, StepLines } from '../protocol'
 
 function byId(id: string): HTMLElement {
   const node = document.getElementById(id)
@@ -21,9 +21,9 @@ registerGodotLanguages()
 
 const orca = globalThis.orca
 const editorRoot = byId('editor')
-const paneRoot = byId('pane')
-const splitter = byId('splitter')
-const conversationButton = byId('conversation')
+const notice = createEditorNotice(byId('notice'), () =>
+  orca.plugin.request('revealPanel', undefined)
+)
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -114,15 +114,17 @@ async function start(): Promise<void> {
     setHintScale
   )
 
-  // --- Explain pane ---
+  // --- Answers live in the Code Explainer tab; this editor highlights a walkthrough's lines ---
   let file: LocatedFile | null = null
   // A walkthrough step's source lines, highlighted while the answer's file is the open one.
   const stepLines = instance.createDecorationsCollection()
-  const highlightStepLines = (
-    relativePath: string | null,
-    lines: [number, number] | null
-  ): void => {
-    if (!lines || !relativePath || relativePath !== file?.relativePath) {
+  const highlightStepLines = ({ workspaceId, relativePath, lines }: StepLines): void => {
+    if (
+      !lines ||
+      !relativePath ||
+      relativePath !== file?.relativePath ||
+      workspaceId !== file.workspaceId
+    ) {
       stepLines.clear()
       return
     }
@@ -140,72 +142,9 @@ async function start(): Promise<void> {
     ])
     instance.revealLinesInCenterIfOutsideViewport(from, to)
   }
-  // The workspace's conversation is drawn only once the pane is open: an old walkthrough's
-  // diagram costs a noticeable pause, which must not land on every file opened.
-  let latest: ConversationSnapshot | null = null
-  let paneOpen = false
-  const updateConversationButton = (): void => {
-    const questions = latest?.turns.filter((turn) => turn.role === 'user').length ?? 0
-    conversationButton.hidden = paneOpen || questions === 0
-    conversationButton.textContent = latest?.busy
-      ? 'Conversation · answering…'
-      : `Conversation (${questions})`
-  }
-  const showConversation = (snapshot: ConversationSnapshot): void => {
-    latest = snapshot
-    if (paneOpen) {
-      pane.render(snapshot)
-    }
-    updateConversationButton()
-  }
-  const showPane = (shown: boolean): void => {
-    const opening = shown && !paneOpen
-    paneOpen = shown
-    paneRoot.hidden = !shown
-    splitter.hidden = !shown
-    if (opening && latest) {
-      pane.render(latest)
-      pane.scrollToEnd()
-    }
-    if (!shown) {
-      stepLines.clear()
-    }
-    updateConversationButton()
-  }
-  conversationButton.addEventListener('click', () => showPane(true))
-  const pane = createExplainPane(paneRoot, {
-    ask: (text, shown) => {
-      if (file?.workspaceId) {
-        void orca.plugin
-          .request('ask', { workspaceId: file.workspaceId, text, ...(shown ? { shown } : {}) })
-          .catch((error: unknown) => pane.showError(errorMessage(error)))
-      }
-    },
-    cancel: () => {
-      if (file?.workspaceId) {
-        void orca.plugin.request('cancel', { workspaceId: file.workspaceId }).catch(() => undefined)
-      }
-    },
-    reset: (provider: Provider) => {
-      stepLines.clear()
-      if (file?.workspaceId) {
-        void orca.plugin
-          .request('reset', { workspaceId: file.workspaceId, provider })
-          .then(showConversation)
-          .catch((error: unknown) => pane.showError(errorMessage(error)))
-      }
-    },
-    close: () => showPane(false),
-    onStepLines: highlightStepLines
-  })
+  orca.plugin.on('stepLines', highlightStepLines)
   orca.on('theme', () => monaco.editor.setTheme(themeName()))
-  const zoom = installZoom({ instance, paneRoot, editorZoomedByOrca })
-  zoom.pane.onChange(pane.enableZoom(zoom.pane.zoom))
-  orca.plugin.on('conversation', (snapshot: ConversationSnapshot) => {
-    if (snapshot.workspaceId === file?.workspaceId) {
-      showConversation(snapshot)
-    }
-  })
+  installEditorZoom({ instance, editorZoomedByOrca })
 
   /** `opened`: the file was found by the text it opened with, so its language is remembered. */
   const applyLocated = (located: LocatedFile, opened = false): void => {
@@ -217,18 +156,9 @@ async function start(): Promise<void> {
         void rememberLanguage(openedHash, languageId).catch(() => undefined)
       }
     }
-    pane.setFile(located.relativePath, located.alsoMatches)
   }
   void locating
-    .then((located) => {
-      applyLocated(located, true)
-      if (located.workspaceId) {
-        return orca.plugin
-          .request('state', { workspaceId: located.workspaceId })
-          .then(showConversation)
-      }
-      return undefined
-    })
+    .then((located) => applyLocated(located, true))
     .catch((error: unknown) => console.warn('Code Explainer: could not find this file', error))
 
   const explain = async (mode: ExplainMode): Promise<void> => {
@@ -239,10 +169,10 @@ async function start(): Promise<void> {
         )
       )
     }
-    showPane(true)
     stepLines.clear()
+    notice.hide()
     if (!file?.workspaceId) {
-      pane.showError('Open this file from a project on this computer to explain it.')
+      notice.show('Open this file from a project on this computer to explain it.')
       return
     }
     const contextLines = await orca.settings.get('contextLines').catch(() => undefined)
@@ -259,32 +189,15 @@ async function start(): Promise<void> {
       return
     }
     try {
-      await orca.plugin.request('explain', { selection, mode })
+      const { revealed } = await orca.plugin.request('explain', { selection, mode })
+      if (!revealed) {
+        notice.show(REVEAL_FAILED_NOTICE, { showTab: true })
+      }
     } catch (error) {
-      pane.showError(errorMessage(error))
+      notice.show(errorMessage(error), { showTab: true })
     }
   }
   installExplainMenu(instance, (mode) => void explain(mode))
-
-  // --- Splitter ---
-  splitter.addEventListener('pointerdown', (event) => {
-    splitter.setPointerCapture(event.pointerId)
-    const move = (moved: PointerEvent): void => {
-      // Why divide: the pane is zoomed, so its CSS width is its on-screen width over the zoom.
-      const zoom = Number(getComputedStyle(paneRoot).zoom) || 1
-      const width = Math.min(
-        Math.max(window.innerWidth - moved.clientX, 260),
-        window.innerWidth - 240
-      )
-      document.documentElement.style.setProperty('--pane-width', `${width / zoom}px`)
-    }
-    const up = (): void => {
-      splitter.removeEventListener('pointermove', move)
-      splitter.removeEventListener('pointerup', up)
-    }
-    splitter.addEventListener('pointermove', move)
-    splitter.addEventListener('pointerup', up)
-  })
 }
 
 start().catch((error: unknown) => {

@@ -515,7 +515,16 @@ export default function activate(orca, options = {}) {
     const mode = isExplainMode(input.mode) ? input.mode : 'overview'
     await requireWorkspaceRoot(selection.workspaceId, selection.relativePath)
     const current = await conversation(selection.workspaceId)
-    return begin(current, formatExplanationRequest(selection, mode), { selection, mode })
+    const started = begin(current, formatExplanationRequest(selection, mode), { selection, mode })
+    // The answer streams in the tab: show it. The turn is already running, so a slow or failed
+    // CLI call delays nothing but the editor's notice.
+    try {
+      await revealPanel()
+      return { ...started, revealed: true }
+    } catch (error) {
+      orca.panels.post('revealFailed', { workspaceId: selection.workspaceId, message: error.message })
+      return { ...started, revealed: false, revealError: error.message }
+    }
   })
 
   orca.panels.handle('ask', async (input) => {
@@ -574,6 +583,48 @@ export default function activate(orca, options = {}) {
   orca.commands?.register('code-explainer.revealPanel', async () => {
     const { pluginKey } = await revealPanel()
     return `Showing the Code Explainer tab (${pluginKey}).`
+  })
+
+  // The tab follows the focused workspace; conversations are keyed by `workspace.list`'s id.
+  orca.panels.handle('focus', async (input) => {
+    const context =
+      input && 'context' in input ? input.context : await orca.host.call('workspace.readContext', {})
+    if (!context) {
+      return { workspaceId: null, name: null, local: false }
+    }
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const candidates = focusCandidates(workspaces, context)
+    const row = candidates[0]
+    if (!row) {
+      return {
+        workspaceId: context.workspaceId ?? null,
+        name: context.displayName ?? null,
+        local: false
+      }
+    }
+    return {
+      workspaceId: row.id,
+      name: row.name ?? context.displayName ?? null,
+      local: !row.hostId || row.hostId === 'local'
+    }
+  })
+
+  orca.panels.handle('stepLines', async (input) => {
+    if (typeof input?.workspaceId !== 'string') {
+      throw hostError('invalid_params', 'workspaceId is required.')
+    }
+    const lines =
+      Array.isArray(input.lines) &&
+      input.lines.length === 2 &&
+      input.lines.every((line) => Number.isInteger(line) && line >= 1)
+        ? [input.lines[0], input.lines[1]]
+        : null
+    orca.panels.post('stepLines', {
+      workspaceId: input.workspaceId,
+      relativePath: typeof input.relativePath === 'string' ? input.relativePath : null,
+      lines
+    })
+    return { sent: true }
   })
 
   orca.panels.handle('state', async (input) => {

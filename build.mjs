@@ -1,4 +1,4 @@
-// Bundles the editor frame and Monaco's editor worker into dist/. Run from anywhere: node build.mjs
+// Bundles the editor frame, the Code Explainer tab and Monaco's editor worker into dist/. Run from anywhere: node build.mjs
 import { build } from 'esbuild'
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -66,7 +66,8 @@ await Promise.all([
     // mermaid-runtime: loaded by URL only when a walkthrough is drawn (walkthrough.ts).
     entryPoints: {
       editor: 'src/editor/main.ts',
-      'mermaid-runtime': 'src/editor/mermaid-runtime.ts'
+      panel: 'src/panel/main.ts',
+      'mermaid-runtime': 'src/panel/mermaid-runtime.ts'
     },
     outdir: dist,
     format: 'esm',

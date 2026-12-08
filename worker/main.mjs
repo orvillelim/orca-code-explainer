@@ -8,17 +8,19 @@ import {
   loadExplainerContext,
   prepareExplainerPrompt
 } from './project-context.mjs'
+import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
 
+const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+/** The sidebar tab that shows the conversation. */
+const PANEL_ID = 'explain'
 /** How long a lookup may keep searching other workspaces after the focused one. */
 const LOCATE_BUDGET_MS = 5000
 /** The file types the plugin's editors open: only these can be the file shown in one. */
 const EDITOR_EXTENSIONS = new Set(
-  JSON.parse(
-    readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')
-  ).contributes.customEditors.flatMap((editor) =>
+  MANIFEST.contributes.customEditors.flatMap((editor) =>
     editor.extensions.map((extension) => extension.toLowerCase())
   )
 )
@@ -89,7 +91,9 @@ function hostError(code, message) {
   return Object.assign(new Error(message), { code })
 }
 
-export default function activate(orca) {
+/** `options.revealer`: tests pass a stand-in for the CLI call that shows the tab. */
+export default function activate(orca, options = {}) {
+  const revealer = options.revealer ?? createPanelRevealer({ id: MANIFEST.id, panel: PANEL_ID })
   const mcp = createWorkspaceMcp()
   live.mcp = mcp
   /** @type {Map<string, any>} */
@@ -552,6 +556,24 @@ export default function activate(orca) {
     await save(current)
     post(current, true)
     return snapshot(current)
+  })
+
+  /** Shows the Code Explainer tab in Orca's right sidebar, through Orca's own CLI. */
+  async function revealPanel() {
+    try {
+      return await revealer.reveal()
+    } catch (error) {
+      orca.log(`could not show the Code Explainer tab: ${error.message}`)
+      throw hostError(
+        'unavailable',
+        `Could not show the Code Explainer tab (${error.code ?? 'error'}): ${error.message}`
+      )
+    }
+  }
+  orca.panels.handle('revealPanel', () => revealPanel())
+  orca.commands?.register('code-explainer.revealPanel', async () => {
+    const { pluginKey } = await revealPanel()
+    return `Showing the Code Explainer tab (${pluginKey}).`
   })
 
   orca.panels.handle('state', async (input) => {

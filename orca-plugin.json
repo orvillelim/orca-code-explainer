@@ -12,11 +12,27 @@
   "repository": "https://github.com/orvillelim/orca-code-explainer",
   "license": "MIT",
   "engines": {
-    "orca": ">=1.4.256"
+    "orca": ">=1.4.291"
   },
   "pluginApi": 1,
   "main": "worker/main.mjs",
   "contributes": {
+    "panels": [
+      {
+        "id": "explain",
+        "title": "Code Explainer",
+        "icon": "lightbulb",
+        "entry": "dist/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      {
+        "id": "code-explainer.revealPanel",
+        "title": "Code Explainer: Show the Code Explainer tab"
+      }
+    ],
     "customEditors": [
       {
         "id": "code",

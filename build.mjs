@@ -11,6 +11,7 @@ const watch = process.argv.includes('--watch')
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(dist, { recursive: true })
 copyFileSync(join(root, 'src/editor/editor.html'), join(dist, 'editor.html'))
+copyFileSync(join(root, 'src/panel/panel.html'), join(dist, 'panel.html'))
 
 // Orca's highlighter imports its regex engine the Vite way (`onig.wasm?url`): ship the file beside
 // editor.js and hand back its URL.

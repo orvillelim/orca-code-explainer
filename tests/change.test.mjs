@@ -35,6 +35,7 @@ async function repo(t) {
 function mountWorker(t, workspaces) {
   const handlers = new Map()
   const posts = []
+  const logs = []
   activate(
     {
       events: { on: () => undefined },
@@ -53,20 +54,25 @@ function mountWorker(t, workspaces) {
           throw new Error(`Unexpected host call: ${method}`)
         }
       },
-      log: () => undefined
+      log: (line) => logs.push(line)
     },
     { revealer: { reveal: async () => ({ revealed: true, pluginKey: 'local.code-explainer' }) } }
   )
   t.after(() => deactivate())
-  return { request: (name, input) => handlers.get(name)(input), posts }
+  return { request: (name, input) => handlers.get(name)(input), posts, logs }
 }
 
-test('fileBase returns the committed text of an edited file', async (t) => {
+test('fileBase returns the committed text of an edited file, and logs each request', async (t) => {
   const root = await repo(t)
-  const { request } = mountWorker(t, [{ id: 'w1', name: 'app', branch: 'main', path: root, hostId: 'local' }])
+  const { request, logs } = mountWorker(t, [{ id: 'w1', name: 'app', branch: 'main', path: root, hostId: 'local' }])
   const base = await request('fileBase', { workspaceId: 'w1', relativePath: 'app.py' })
   assert.equal(base.status, 'tracked')
   assert.equal(base.text, BEFORE)
+  await assert.rejects(request('fileBase', { workspaceId: 'w1', relativePath: '.env' }))
+  assert.deepEqual(logs, [
+    `fileBase: app.py in app: tracked at ${base.head.slice(0, 7)}`,
+    'fileBase: .env in app: refused (Secret and key files are not read.)'
+  ])
 })
 
 test('fileBase refuses bad input, secrets and paths leaving the project with invalid_params', async (t) => {

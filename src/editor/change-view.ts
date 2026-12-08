@@ -20,6 +20,22 @@ export function baseNote(base: FileBase): string | null {
   }
 }
 
+/**
+ * The base for a file the worker could not place (no path): null while it is still being looked
+ * for, then a note, so a file that gets no marks says why instead of showing nothing.
+ */
+export function unlocatedBase(locateAnswered: boolean): FileBase | null {
+  return locateAnswered
+    ? {
+        status: 'unavailable',
+        text: '',
+        head: null,
+        reason:
+          "Code Explainer couldn't find this file in your projects (unsaved, or outside them), so there is no last commit to compare with."
+      }
+    : null
+}
+
 /** "Change 2 of 5", or the count alone when the cursor is in no block. */
 export function changeLabel(index: number, total: number): string {
   if (total === 0) {

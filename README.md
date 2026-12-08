@@ -81,7 +81,7 @@ After any answer you can ask a follow-up, click a suggested question, stop the a
 
 ## Explain a change
 
-The Code Explainer editor marks the lines you changed since the last commit, the same lines Orca's diff shows:
+The Code Explainer editor marks the lines you changed since the last commit, the same lines Orca's diff shows (it uses the same diff, Monaco's, with Orca's defaults: changes of indentation or trailing spaces alone aren't marked):
 
 <p align="center"><img src="media/screenshots/explain-change-dark.png" width="640" alt="The Code Explainer editor with change marks: green bars on two added lines, a blue bar on a modified return line (whose block also holds a removed function, as in git diff), Change 2 of 3 at the top right, and the selection menu with As a change checked above Explain, Break it down, Call hierarchy and Interactive."></p>
 
@@ -94,7 +94,7 @@ The Code Explainer editor marks the lines you changed since the last commit, the
 
 **From Source Control:** click the changed file (Orca's diff opens), then **Open file tab** in the diff's header. `.py`, `.go`, `.rs`, `.gd` and the other code files open straight in Code Explainer; for `.ts`, `.js`, `.json`, `.md`, `.css`, `.yaml` and `.toml`, also click **Code Explainer** beside **Source** at the top of the tab. Orca's diff view itself doesn't offer plugin editors.
 
-New files (untracked, or a repository with no commits yet) show every line as added. A staged rename compares with the old file. A file in a submodule, or in a repository inside the project, compares with that repository's last commit. No marks are drawn, with a one-line note saying why, when the file is ignored by `.gitignore`, the folder isn't a Git repository, Git isn't installed or refuses the folder (`safe.directory`), or the workspace is on another host (SSH). Secret files (`.env`, keys), binary files and files over 512 KiB get no marks.
+New files (untracked, or a repository with no commits yet) show every line as added. A staged rename compares with the old file. A file in a submodule, or in a repository inside the project, compares with that repository's last commit. No marks are drawn, with a one-line note saying why, when Code Explainer can't find the file in your projects (an unsaved file), the file is ignored by `.gitignore`, the folder isn't a Git repository, Git isn't installed or refuses the folder (`safe.directory`), or the workspace is on another host (SSH). Secret files (`.env`, keys), binary files and files over 512 KiB get no marks.
 
 ## The Code Explainer tab
 
@@ -165,7 +165,7 @@ Local workspaces only: projects on SSH hosts aren't supported yet.
 ### What runs
 
 - **Orca's own CLI**, `orca` (the copy inside `/Applications/Orca.app` first, then your `PATH`), only to show the Code Explainer tab. No plugin API can pick which sidebar tab Orca shows, so the plugin runs `orca plugin list --json` once to find its own key, then `orca plugin open <key> --panel explain --json` when you pick an action or press **Show tab**. The palette command **Code Explainer: Show the Code Explainer tab** runs the same call. It changes only which tab the sidebar shows: it never brings Orca's window forward or takes focus. Orca's approval screen doesn't list this, because it isn't a host API. On Windows the plugin can't start `orca.cmd` this way, so the tab doesn't open by itself there; the editor tells you the answer is in the tab instead.
-- **Git**, read-only, for the change marks: `git rev-parse`, `git show HEAD:<file>`, `git ls-files` and `git diff --cached --name-status` (to follow a staged rename), in the workspace's folder (or the submodule's, for a file inside one). Each runs without a shell, with a 5-second timeout and an output cap. Paths are read literally (`--literal-pathspecs`, so `[slug].tsx` isn't a pattern), Git's index lock is never taken, and the repository's `core.fsmonitor` program isn't started (`-c core.fsmonitor=false`). It doesn't run for workspaces on another host.
+- **Git**, read-only, for the change marks and to find the open file: `git rev-parse`, `git show HEAD:<file>`, `git ls-files` (also the project's file list, changed files first, so a project with large ignored build folders is searched in full) and `git diff --cached --name-status` (to follow a staged rename), in the workspace's folder (or the submodule's, for a file inside one). Each runs without a shell, with a 5-second timeout and an output cap. Paths are read literally (`--literal-pathspecs`, so `[slug].tsx` isn't a pattern), Git's index lock is never taken, and the repository's `core.fsmonitor` program isn't started (`-c core.fsmonitor=false`). It doesn't run for workspaces on another host.
 - **Your agent's CLI**, `claude` or `codex`, from your `PATH` (or `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). It starts for each question, signs in with your own login, and exits when the answer is done.
   - Its own file, shell and web tools are off. Its only tools are the plugin's three read-only ones: list, read and search project files.
   - It runs in an empty folder (`~/Library/Caches/orca-code-explainer/agents/…` on macOS), not in your project. It doesn't load your CLI settings, hooks or other MCP servers; your sign-in still works. That's also why it uses the model and effort from the plugin's settings, not the ones set in your CLI.

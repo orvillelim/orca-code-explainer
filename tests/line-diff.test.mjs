@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { blockAt, blockLines, blocksTouching, diffLines, splitLines } from '../src/shared/line-diff.mjs'
+import { blockAt, blockLines, blocksTouching, diffLines, modelLines, splitLines } from '../src/shared/line-diff.mjs'
+import { generatedCases } from './diff-cases.mjs'
 
 const lines = (...items) => items.join('\n') + '\n'
 
@@ -48,17 +46,33 @@ test('several separate blocks keep their order and line numbers', () => {
   ])
 })
 
-test('CRLF, a BOM and a missing final newline do not count as changes', () => {
-  assert.deepEqual(diffLines('﻿a\r\nb\r\n', 'a\nb'), [])
+test('CRLF and a BOM do not count as changes; a final newline does, as in Orca\'s diff', () => {
+  assert.deepEqual(diffLines('﻿a\r\nb\r\n', 'a\nb\n'), [])
+  // Orca's diff view shows the empty last line a final newline makes as removed (or added).
+  assert.deepEqual(diffLines('a\nb\n', 'a\nb'), [
+    { kind: 'deleted', oldStart: 3, oldLines: 1, newStart: 2, newLines: 0 }
+  ])
+  assert.deepEqual(diffLines('a\nb', 'a\nb\n'), [
+    { kind: 'added', oldStart: 2, oldLines: 0, newStart: 3, newLines: 1 }
+  ])
   assert.deepEqual(splitLines('a\nb\n'), ['a', 'b'])
   assert.deepEqual(splitLines(''), [])
+  assert.deepEqual(modelLines('﻿a\r\nb\rc\n'), ['a', 'b', 'c', ''])
 })
 
-test('an added function after a repeated closing brace is marked as the new function', () => {
+test('changes of indentation or trailing spaces alone are not marked (Orca hides them by default)', () => {
+  assert.deepEqual(diffLines(lines('if x:', '  y'), lines('if x:', '    y ')), [])
+  assert.deepEqual(diffLines(lines('if x:', '  y'), lines('if x:', '  z')), [
+    { kind: 'modified', oldStart: 2, oldLines: 1, newStart: 2, newLines: 1 }
+  ])
+})
+
+test('an added function after a repeated closing brace is placed where Orca\'s diff places it', () => {
   const before = lines('function a() {', '}', '')
   const after = lines('function a() {', '}', '', 'function b() {', '}', '')
+  // Orca 1.4.295's diff view (Monaco's default algorithm) marks lines 2–4, not git's 4–6.
   assert.deepEqual(diffLines(before, after), [
-    { kind: 'added', oldStart: 3, oldLines: 0, newStart: 4, newLines: 3 }
+    { kind: 'added', oldStart: 1, oldLines: 0, newStart: 2, newLines: 3 }
   ])
 })
 
@@ -83,7 +97,7 @@ test('many scattered edits keep their own blocks instead of one whole-file block
   assert.deepEqual(blocks[1], { kind: 'modified', oldStart: 14, oldLines: 1, newStart: 14, newLines: 1 })
 })
 
-test('an addition after an unchanged brace or blank line is one block, as git shows it (833dcf3)', async () => {
+test('an addition after an unchanged brace or blank line is one block, as git and Orca show it (833dcf3)', async () => {
   const fixture = (name) => readFile(new URL(`./fixtures/diff/833dcf3-protocol.${name}.txt`, import.meta.url), 'utf8')
   const [before, after] = await Promise.all([fixture('before'), fixture('after')])
   // `git diff -U0 833dcf3^ 833dcf3 -- src/protocol.ts`: -36,0 +37,40 / -46,2 +86,2 / -89,0 +130,2 / -118,0 +161,2
@@ -95,88 +109,25 @@ test('an addition after an unchanged brace or blank line is one block, as git sh
   ])
 })
 
-test('blocks match git diff on generated edits of code-like files', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'code-explainer-diff-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  // A small PRNG, so a failure names a case that can be run again.
-  let seed = 20261208
-  const random = (n) => {
-    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
-    return (seed >>> 8) % n
-  }
-  // Few distinct lines, so braces, blanks and repeats make the alignment ambiguous.
-  const vocabulary = ['}', '', '  return x', 'function f() {', '  if (x) {', '  }', '// note', 'const a = 1', '    y++', 'export {}']
-  const file = (length) => Array.from({ length }, () => vocabulary[random(vocabulary.length)])
-  const options = { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }
-  for (let round = 0; round < 120; round++) {
-    const before = file(5 + random(60))
-    const after = [...before]
-    for (let edits = 1 + random(6); edits > 0; edits--) {
-      const at = random(after.length + 1)
-      const kind = random(3)
-      if (kind === 0) after.splice(at, 0, ...file(1 + random(5)))
-      else if (kind === 1) after.splice(at, 1 + random(4))
-      else after.splice(at, 1 + random(3), ...file(1 + random(3)))
-    }
-    const [a, b] = [before.join('\n') + '\n', after.join('\n') + '\n']
-    await writeFile(join(dir, 'a'), a)
-    await writeFile(join(dir, 'b'), b)
-    const diff = spawnSync('git', ['diff', '--no-index', '--no-color', '-U3', '--', 'a', 'b'], { cwd: dir, ...options }).stdout.toString()
-    assert.deepEqual(diffLines(a, b), gitBlocks(diff), `round ${round}:\n${a}---\n${b}`)
-  }
-})
-
-/** The change blocks in a `git diff` (each run of removed and added lines between context lines). */
-function gitBlocks(diff) {
-  const blocks = []
-  let oldLine = 0
-  let newLine = 0
-  let current = null
-  const close = () => {
-    if (current) {
-      const { oldLines, newLines } = current
-      blocks.push({
+test('blocks match Orca\'s own diff view on 120 generated edits (recorded from Orca 1.4.295)', async () => {
+  const recorded = JSON.parse(await readFile(new URL('./fixtures/diff/orca-1.4.295.json', import.meta.url), 'utf8'))
+  const cases = generatedCases()
+  assert.equal(recorded.expected.length, cases.length)
+  cases.forEach(([before, after], index) => {
+    // Orca's [start, endExclusive] pairs, as blocks: an empty side names the line before it.
+    const expected = recorded.expected[index].map(([oldFrom, oldTo, newFrom, newTo]) => {
+      const [oldLines, newLines] = [oldTo - oldFrom, newTo - newFrom]
+      return {
         kind: oldLines === 0 ? 'added' : newLines === 0 ? 'deleted' : 'modified',
-        oldStart: oldLines === 0 ? current.oldStart - 1 : current.oldStart,
+        oldStart: oldLines === 0 ? oldFrom - 1 : oldFrom,
         oldLines,
-        newStart: newLines === 0 ? current.newStart - 1 : current.newStart,
+        newStart: newLines === 0 ? newFrom - 1 : newFrom,
         newLines
-      })
-      current = null
-    }
-  }
-  let inHunk = false
-  for (const line of diff.split('\n')) {
-    const header = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
-    if (header) {
-      close()
-      inHunk = true
-      // A side with no lines names the line before it; context lines move both on.
-      oldLine = Number(header[1]) || 0
-      newLine = Number(header[2]) || 0
-      if (/^@@ -\d+,0 /.test(line)) oldLine++
-      if (/ \+\d+,0 @@/.test(line)) newLine++
-      continue
-    }
-    if (!inHunk || line.startsWith('\\')) continue
-    if (line.startsWith('-') || line.startsWith('+')) {
-      current ??= { oldStart: oldLine, newStart: newLine, oldLines: 0, newLines: 0 }
-      if (line.startsWith('-')) {
-        current.oldLines++
-        oldLine++
-      } else {
-        current.newLines++
-        newLine++
       }
-    } else if (line.startsWith(' ')) {
-      close()
-      oldLine++
-      newLine++
-    }
-  }
-  close()
-  return blocks
-}
+    })
+    assert.deepEqual(diffLines(before, after), expected, `case ${index}:\n${before}---\n${after}`)
+  })
+})
 
 test('blocks the cursor or a selection touches', () => {
   const blocks = diffLines(

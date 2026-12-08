@@ -10,7 +10,8 @@ import {
   MAX_CHANGE_BLOCKS,
   rateLimit,
   REQUEST_MAX_BYTES,
-  stepBlock
+  stepBlock,
+  unlocatedBase
 } from '../src/editor/change-view.ts'
 import { selectionLabel } from '../src/panel/panel-view.ts'
 import { diffLines } from '../src/shared/line-diff.mjs'
@@ -165,4 +166,10 @@ test('an unknown file is searched for at most once per interval', () => {
   assert.equal(mayLocate(), false)
   now += 1
   assert.equal(mayLocate(), true)
+})
+
+test('a file the worker could not find gets a note once locate answered, not silence', () => {
+  assert.equal(unlocatedBase(false), null)
+  const base = unlocatedBase(true)
+  assert.match(baseNote(base), /^No change marks: Code Explainer couldn't find this file in your projects/)
 })

@@ -332,3 +332,25 @@ async function inNested(root, path, run, depth) {
     ...(base.basePath === undefined ? {} : { basePath: posix.join(nested, base.basePath) })
   }
 }
+
+/** Output cap for the file lists `locate` reads: a monorepo lists many paths. */
+const FILES_MAX_BYTES = 32 * 1024 * 1024
+
+/**
+ * The files of the repository under `root` (paths relative to `root`), changed and untracked ones
+ * first, since a file opened from Source Control is one of them; null outside a repository. Git's
+ * list skips ignored build output, so a project with a large `build` or `Pods` folder is still
+ * searched in full.
+ * @returns {Promise<string[] | null>}
+ */
+export async function repositoryFiles(root, { run = runGit } = {}) {
+  const changed = await run(root, ['ls-files', '-z', '--modified', '--others', '--exclude-standard'], {
+    maxBytes: FILES_MAX_BYTES
+  })
+  if (changed.code !== 0) {
+    return null
+  }
+  const tracked = await run(root, ['ls-files', '-z', '--cached'], { maxBytes: FILES_MAX_BYTES })
+  const names = (result) => (result.code === 0 ? result.stdout.toString('utf8').split('\0').filter(Boolean) : [])
+  return [...new Set([...names(changed), ...names(tracked)])]
+}

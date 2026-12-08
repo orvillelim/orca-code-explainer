@@ -10,7 +10,7 @@ import {
   withOldLines,
   prepareExplainerPrompt
 } from './project-context.mjs'
-import { BaseRefused, readFileBase } from './git-base.mjs'
+import { BaseRefused, readFileBase, repositoryFiles } from './git-base.mjs'
 import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
@@ -61,7 +61,9 @@ async function firstMatch(workspaces, fingerprint) {
     return await new Promise((resolve) => {
       let pending = workspaces.length
       for (const workspace of workspaces) {
-        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS)
+        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS, {
+          listFiles: repositoryFiles
+        })
           .then((paths) => {
             if (paths.length > 0 && !controller.signal.aborted) {
               controller.abort()
@@ -457,6 +459,19 @@ export default function activate(orca, options = {}) {
     ) {
       throw hostError('invalid_params', 'A text fingerprint is required.')
     }
+    const started = Date.now()
+    const located = await locateText(fingerprint)
+    // One line per editor opened: which file it is, or that it was not found (no marks then).
+    orca.log(
+      located.relativePath
+        ? `locate: ${located.relativePath} in ${located.workspaceId} (${Date.now() - started} ms)`
+        : `locate: not found (${located.searched} workspaces, ${Date.now() - started} ms)`
+    )
+    return { workspaceId: located.workspaceId, relativePath: located.relativePath, alsoMatches: located.alsoMatches }
+  })
+
+  /** Where the text is: a remembered place, else a search, focused workspace first. */
+  async function locateText(fingerprint) {
     const workspaces = await localWorkspaces()
     const candidates = focusCandidates(
       workspaces,
@@ -488,7 +503,9 @@ export default function activate(orca, options = {}) {
           return found(focused, relativePath, [])
         }
       }
-      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS)
+      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS, {
+        listFiles: repositoryFiles
+      })
       if (paths.length > 0) {
         return found(focused, paths[0], paths.slice(1))
       }
@@ -509,8 +526,13 @@ export default function activate(orca, options = {}) {
     if (match) {
       return found(match.workspace, match.paths[0], match.paths.slice(1))
     }
-    return { workspaceId: candidates[0]?.id ?? null, relativePath: null, alsoMatches: [] }
-  })
+    return {
+      workspaceId: candidates[0]?.id ?? null,
+      relativePath: null,
+      alsoMatches: [],
+      searched: workspaces.length
+    }
+  }
 
   /**
    * The HEAD each repository was last compared with, by workspace and nested repository (a
@@ -551,8 +573,12 @@ export default function activate(orca, options = {}) {
       if (base.status !== 'not-git' && base.status !== 'unavailable') {
         noteHead(workspaceId, base)
       }
+      orca.log(
+        `fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: ${base.status}${base.head ? ` at ${base.head.slice(0, 7)}` : ''}${base.reason ? ` (${base.reason})` : ''}`
+      )
       return base
     } catch (error) {
+      orca.log(`fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: refused (${error.message})`)
       if (error instanceof BaseRefused) {
         throw hostError('invalid_params', error.message)
       }

@@ -8,7 +8,7 @@ import {
   blockLines,
   blocksTouching,
   diffLines,
-  splitLines,
+  modelLines,
   type ChangeBlock
 } from '../shared/line-diff.mjs'
 import type { FileBase } from '../protocol'
@@ -55,7 +55,7 @@ export function installChangeMarks(
     throw new Error('The editor has no model.')
   }
   const decorations = instance.createDecorationsCollection()
-  /** The committed text as lines, kept as read: each diff compares the buffer with these. */
+  /** The committed text as model lines, kept as read: each diff compares the buffer with these. */
   let baseLines: string[] | null = null
   let baseInfo: { hash: string; head: string | null } | null = null
   let blocks: ChangeBlock[] = []
@@ -261,7 +261,8 @@ export function installChangeMarks(
     if (baseLines === null || model.getLineCount() > MAX_DIFF_LINES) {
       blocks = []
     } else {
-      blocks = diffLines(baseLines, model.getValue())
+      // Line for line what Orca's diff view compares: its models' lines.
+      blocks = diffLines(baseLines, model.getLinesContent())
     }
     draw()
     updateCursor()
@@ -350,7 +351,7 @@ export function installChangeMarks(
           showNote(note)
           return
         }
-        baseLines = splitLines(base.text)
+        baseLines = modelLines(base.text)
         baseInfo = { hash: fingerprintText(base.text).hash, head: base.head }
         clearTimeout(diffTimer)
         diffTimer = undefined

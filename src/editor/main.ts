@@ -2,7 +2,14 @@ import './editor.css'
 import { monaco } from '../shared/monaco-setup'
 import { blockLines } from '../shared/line-diff.mjs'
 import { captureSelection, CURSOR_IN_CHANGE, installExplainMenu } from './selection-action'
-import { capBlocks, debounced, fitExplainInput, lastSelectedLine, rateLimit } from './change-view'
+import {
+  capBlocks,
+  debounced,
+  fitExplainInput,
+  lastSelectedLine,
+  rateLimit,
+  unlocatedBase
+} from './change-view'
 import { installChangeMarks } from './change-marks'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
@@ -173,11 +180,13 @@ async function start(): Promise<void> {
     }
   }
   // --- Lines changed since the last commit ---
+  /** The worker answered where the file is (found or not): before that, no note yet. */
+  let locateAnswered = false
   const marks = installChangeMarks(instance, {
     root: byId('changes'),
     fetchBase: async () => {
       if (!file?.workspaceId || !file.relativePath) {
-        return null
+        return unlocatedBase(locateAnswered)
       }
       return orca.plugin.request('fileBase', {
         workspaceId: file.workspaceId,
@@ -232,7 +241,10 @@ async function start(): Promise<void> {
   void locating
     .then((located) => applyLocated(located, true))
     .catch((error: unknown) => console.warn('Code Explainer: could not find this file', error))
-    .finally(() => marks.refresh())
+    .finally(() => {
+      locateAnswered = true
+      marks.refresh()
+    })
 
   const explain = async (mode: ExplainMode): Promise<void> => {
     if (!file?.relativePath) {

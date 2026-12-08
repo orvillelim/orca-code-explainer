@@ -5,15 +5,14 @@
 <p align="center">Agentic code explainer for Orca<br>
 a quick <b>overview</b>, a piece-by-piece <b>breakdown</b>, a <b>call hierarchy</b>, or an <b>interactive flowchart</b> you step through.</p>
 
-![Code Explainer](media/cover.png)
+<!-- Screenshots of the new layout (editor + Code Explainer tab, light and dark) are pending; the old ones showed the pane beside the code and were taken out. -->
+<p align="center"><img src="media/screenshots/tab-dark.png" width="300" alt="The Code Explainer tab in Orca's right sidebar at 300 px, showing the end of an Interactive answer: a flowchart of the selected function and the explanation below it, with suggested questions and the follow-up box."></p>
 
 Code Explainer is a plugin for [Orca](https://github.com/stablyai/orca). It adds a code editor with a selection menu. Highlight code and pick one of four actions. The answer appears in the **Code Explainer tab** in Orca's right sidebar, written by the agent you already use (Claude Code or Codex), and your code keeps the editor's full width. The agent can read the rest of your project to give context, but it can't change anything.
 
 ## The four actions
 
 Highlight code. Four stacked buttons appear under the selection, and the same four are in the right-click menu:
-
-![The selection menu](media/screenshots/1-menu.png)
 
 ### Explain: what is this for? (`⌘⇧E`)
 
@@ -23,8 +22,6 @@ A short, high-level overview, with no line-by-line walkthrough. It opens with a 
 - **Where it fits:** who calls or uses it and what it relies on, with file paths.
 - **Inputs and outputs:** what goes in, what comes out, and any side effects.
 - **Ask next:** three follow-up questions you can click to ask.
-
-![Explain demo](media/videos/1-explain.gif)
 
 ### ≡ Break it down: how does each piece work? (`⌘⌥B`)
 
@@ -48,8 +45,6 @@ percent(part, whole)                         :1   ← percentage of part in whol
 
 After any answer, the **Show the breakdown diagram** suggestion draws just the diagram for the code you last asked about.
 
-![Break it down demo](media/videos/2-breakdown.gif)
-
 ### ⑂ Call hierarchy: how does it connect? (`⌘⌥H`)
 
 A text call tree from the entry point that reaches your selection down to everything it calls. Each call is indented under its caller, with the file name where a call crosses files and a short `←` note on what each step does. The agent reads the called code first so the names are real, and marks anything it couldn't confirm with `(?)`.
@@ -64,8 +59,6 @@ A text call tree from the entry point that reaches your selection down to everyt
          └─ return count                 ← :12
 ```
 
-![Call hierarchy demo](media/videos/3-call-hierarchy.gif)
-
 ### ▶ Interactive: how does it run, step by step? (`⌘⌥I`)
 
 A flowchart of the selected code that you step through like a debugger, without running anything:
@@ -73,12 +66,6 @@ A flowchart of the selected code that you step through like a debugger, without 
 - **◀ Prev / Next ▶** (or the arrow keys) move through the steps in execution order.
 - **State buttons** jump between the situations worth comparing, such as `iteration 1: item 2`, `iteration 2: item -1` (where `continue` fires) or `iteration 3: item 7` (where `break` fires).
 - At each step, the active boxes light up, a note says **why** it happens, a table shows the **variable values** (changed values highlighted), and the matching **lines light up in your editor**.
-
-![Interactive demo](media/videos/4-interactive.gif)
-
-| Step through the loop | Jump to a state |
-| --- | --- |
-| ![Steps](media/screenshots/4-interactive-steps.png) | ![States](media/screenshots/5-interactive-state.png) |
 
 ### Which one should I use?
 
@@ -237,7 +224,6 @@ npm test             # file lookup, the tab's worker requests, and the Orca CLI 
 orca plugin dev load .   # loads this folder into Orca; rebuilds apply on their own
 npm run reinstall    # builds and installs this folder as the copy Orca runs
 ```
-
 
 ## License
 

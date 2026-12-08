@@ -1,4 +1,7 @@
-/** Messages between the editor frame and the worker. The worker (plain .mjs) follows these shapes. */
+/**
+ * Messages between the editor frame, the Code Explainer tab and the worker. The worker (plain .mjs)
+ * follows these shapes.
+ */
 import { BREAKDOWN_DIAGRAM_PROMPT, CALL_TREE_PROMPT, type ExplainMode } from './explain-modes.mjs'
 
 export type { ExplainMode }
@@ -48,6 +51,29 @@ export type Turn = {
   tools: string[]
 }
 
+/** What `workspace.readContext` and the `workspace.changed` event name as the focused workspace. */
+export type WorkspaceContext = {
+  workspaceId?: string
+  branch: string
+  displayName: string
+}
+
+/** The focused workspace as the worker keys conversations: by `workspace.list`'s id. */
+export type FocusedWorkspace = {
+  workspaceId: string | null
+  name: string | null
+  branch: string | null
+  /** Orca lists it as a project workspace on this computer, so code from it can be explained. */
+  local: boolean
+}
+
+/** A walkthrough step's lines; null `lines` clears the highlight. */
+export type StepLines = {
+  workspaceId: string
+  relativePath: string | null
+  lines: [number, number] | null
+}
+
 export type ConversationSnapshot = {
   workspaceId: string
   provider: Provider
@@ -62,7 +88,9 @@ declare module 'orca' {
   interface PluginRequests {
     locate: { input: { fingerprint: TextFingerprint }; output: LocatedFile }
     explain: {
-      input: { selection: ExplainSelection; mode?: ExplainMode }
+      /** `requestId` comes back in `revealFailed`, so only the editor that asked shows it. */
+      input: { selection: ExplainSelection; mode?: ExplainMode; requestId?: string }
+      /** Answers once the turn starts; the worker then shows the tab without holding this up. */
       output: { started: true }
     }
     ask: {
@@ -73,11 +101,23 @@ declare module 'orca' {
     cancel: { input: { workspaceId: string }; output: { cancelled: boolean } }
     reset: { input: { workspaceId: string; provider?: Provider }; output: ConversationSnapshot }
     state: { input: { workspaceId: string }; output: ConversationSnapshot }
+    /** Which conversation the tab shows for this context; without one, the worker reads it. */
+    focus: { input: { context?: WorkspaceContext | null }; output: FocusedWorkspace }
+    /** Shows the Code Explainer tab in Orca's right sidebar (through Orca's CLI). */
+    revealPanel: { input: undefined; output: { revealed: true; pluginKey: string } }
+    /** The tab's walkthrough moved to a step: the worker passes it on to the editors. */
+    stepLines: { input: StepLines; output: { sent: true } }
   }
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginPanelEvents {
     /** The whole conversation of one workspace, throttled while it streams. */
     conversation: ConversationSnapshot
+    /** Highlight a walkthrough step's lines in the editor showing that file. */
+    stepLines: StepLines
+    /** An explain went to this workspace's conversation: the tab shows it until the focus moves. */
+    focusConversation: { workspaceId: string; name: string | null; branch: string | null }
+    /** An explain could not switch the sidebar to the tab. `turnId`: the turn it started. */
+    revealFailed: { workspaceId: string; message: string; turnId?: string; requestId?: string }
   }
 }
 

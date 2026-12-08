@@ -1,5 +1,5 @@
 import type { editor, IPosition, Selection } from 'monaco-editor'
-import { monaco } from './monaco-setup'
+import { monaco } from '../shared/monaco-setup'
 import type { ExplainSelection } from '../protocol'
 import { EXPLAIN_MODES, type ExplainMode } from '../explain-modes.mjs'
 

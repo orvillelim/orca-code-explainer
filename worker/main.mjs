@@ -8,17 +8,20 @@ import {
   loadExplainerContext,
   prepareExplainerPrompt
 } from './project-context.mjs'
+import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
+import { contextKey } from '../src/focus-key.mjs'
 
+const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+/** The sidebar tab that shows the conversation. */
+const PANEL_ID = 'explain'
 /** How long a lookup may keep searching other workspaces after the focused one. */
 const LOCATE_BUDGET_MS = 5000
 /** The file types the plugin's editors open: only these can be the file shown in one. */
 const EDITOR_EXTENSIONS = new Set(
-  JSON.parse(
-    readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')
-  ).contributes.customEditors.flatMap((editor) =>
+  MANIFEST.contributes.customEditors.flatMap((editor) =>
     editor.extensions.map((extension) => extension.toLowerCase())
   )
 )
@@ -89,7 +92,9 @@ function hostError(code, message) {
   return Object.assign(new Error(message), { code })
 }
 
-export default function activate(orca) {
+/** `options.revealer`: tests pass a stand-in for the CLI call that shows the tab. */
+export default function activate(orca, options = {}) {
+  const revealer = options.revealer ?? createPanelRevealer({ id: MANIFEST.id, panel: PANEL_ID })
   const mcp = createWorkspaceMcp()
   live.mcp = mcp
   /** @type {Map<string, any>} */
@@ -274,13 +279,14 @@ export default function activate(orca) {
   }
 
   /** `selection` and `mode`: a menu action on a selection; `shown`: the transcript's label for `text`. */
-  async function startTurn(current, text, { selection, mode, shown } = {}) {
+  /** `turnId`: the user turn's id, when the caller needs it before the turn is posted. */
+  async function startTurn(current, text, { selection, mode, shown, turnId } = {}) {
     if (current.run) {
       throw hostError('conflict', 'The agent is still answering. Stop it or wait.')
     }
     current.error = null
     const userTurn = {
-      id: randomUUID(),
+      id: turnId ?? randomUUID(),
       role: 'user',
       text: selection
         ? `${EXPLAIN_MODES[mode ?? 'overview'].label} · ${selection.relativePath ?? 'the selection'}`
@@ -499,6 +505,13 @@ export default function activate(orca) {
     return { workspaceId: candidates[0]?.id ?? null, relativePath: null, alsoMatches: [] }
   })
 
+  /**
+   * The conversation the last explain went to, and the focused workspace (as `contextKey`) when it
+   * did. The tab shows it, not Orca's focused workspace, until the focus moves: the file the
+   * editor explained can be in another workspace than the focused one (`locate`'s fallbacks).
+   */
+  let explained = null
+
   orca.panels.handle('explain', async (input) => {
     const selection = input?.selection
     if (
@@ -509,9 +522,36 @@ export default function activate(orca) {
       throw hostError('invalid_params', 'A selection is required.')
     }
     const mode = isExplainMode(input.mode) ? input.mode : 'overview'
-    await requireWorkspaceRoot(selection.workspaceId, selection.relativePath)
-    const current = await conversation(selection.workspaceId)
-    return begin(current, formatExplanationRequest(selection, mode), { selection, mode })
+    const requestId = typeof input.requestId === 'string' ? input.requestId.slice(0, 64) : undefined
+    const { workspaceId } = selection
+    await requireWorkspaceRoot(workspaceId, selection.relativePath)
+    const current = await conversation(workspaceId)
+    const turnId = randomUUID()
+    begin(current, formatExplanationRequest(selection, mode), { selection, mode, turnId })
+    const row = (await localWorkspaces().catch(() => [])).find((item) => item.id === workspaceId)
+    const context = await orca.host.call('workspace.readContext', {}).catch(() => null)
+    explained = {
+      workspaceId,
+      name: row?.name ?? null,
+      branch: row?.branch ?? null,
+      contextKey: contextKey(context)
+    }
+    orca.panels.post('focusConversation', {
+      workspaceId,
+      name: explained.name,
+      branch: explained.branch
+    })
+    // The answer streams in the tab: show it. Not awaited: the turn is running, and a slow or
+    // failing CLI must not hold up the editor; a failure reaches it as `revealFailed`.
+    void revealPanel().catch((error) =>
+      orca.panels.post('revealFailed', {
+        workspaceId,
+        message: error.message,
+        turnId,
+        ...(requestId ? { requestId } : {})
+      })
+    )
+    return { started: true }
   })
 
   orca.panels.handle('ask', async (input) => {
@@ -552,6 +592,74 @@ export default function activate(orca) {
     await save(current)
     post(current, true)
     return snapshot(current)
+  })
+
+  /** Shows the Code Explainer tab in Orca's right sidebar, through Orca's own CLI. */
+  async function revealPanel() {
+    try {
+      return await revealer.reveal()
+    } catch (error) {
+      orca.log(`could not show the Code Explainer tab: ${error.message}`)
+      throw hostError(
+        'unavailable',
+        `Could not show the Code Explainer tab (${error.code ?? 'error'}): ${error.message}`
+      )
+    }
+  }
+  orca.panels.handle('revealPanel', () => revealPanel())
+  orca.commands?.register('code-explainer.revealPanel', async () => {
+    const { pluginKey } = await revealPanel()
+    return `Showing the Code Explainer tab (${pluginKey}).`
+  })
+
+  // The tab follows the focused workspace; conversations are keyed by `workspace.list`'s id.
+  orca.panels.handle('focus', async (input) => {
+    const context =
+      input && 'context' in input ? input.context : await orca.host.call('workspace.readContext', {})
+    // Until the focus moves, the tab shows the conversation the last explain went to.
+    if (explained && explained.contextKey === contextKey(context)) {
+      const { workspaceId, name, branch } = explained
+      return { workspaceId, name, branch, local: true }
+    }
+    explained = null
+    if (!context) {
+      return { workspaceId: null, name: null, branch: null, local: false }
+    }
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const candidates = focusCandidates(workspaces, context)
+    const row = candidates[0]
+    if (!row) {
+      return {
+        workspaceId: context.workspaceId ?? null,
+        name: context.displayName ?? null,
+        branch: context.branch ?? null,
+        local: false
+      }
+    }
+    return {
+      workspaceId: row.id,
+      name: row.name ?? context.displayName ?? null,
+      branch: row.branch ?? context.branch ?? null,
+      local: !row.hostId || row.hostId === 'local'
+    }
+  })
+
+  orca.panels.handle('stepLines', async (input) => {
+    if (typeof input?.workspaceId !== 'string') {
+      throw hostError('invalid_params', 'workspaceId is required.')
+    }
+    const lines =
+      Array.isArray(input.lines) &&
+      input.lines.length === 2 &&
+      input.lines.every((line) => Number.isInteger(line) && line >= 1)
+        ? [input.lines[0], input.lines[1]]
+        : null
+    orca.panels.post('stepLines', {
+      workspaceId: input.workspaceId,
+      relativePath: typeof input.relativePath === 'string' ? input.relativePath : null,
+      lines
+    })
+    return { sent: true }
   })
 
   orca.panels.handle('state', async (input) => {

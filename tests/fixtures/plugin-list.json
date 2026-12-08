@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "result": {
+    "plugins": [
+      { "pluginKey": "stablyai.orca-godot", "status": "idle", "isDev": false, "source": { "kind": "bundled", "contentHash": "aaa" } },
+      { "pluginKey": "orvillelim.code-explainer", "status": "running", "isDev": false, "source": { "kind": "marketplace", "contentHash": "7023c567ce3f41f03c834a0061a86e6fa0b2fccaf426b56fa84967b5eda0ae7f" } },
+      { "pluginKey": "local.code-explainer", "status": "running", "isDev": true }
+    ]
+  }
+}

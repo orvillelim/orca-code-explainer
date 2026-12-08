@@ -156,10 +156,15 @@ function diagramNodes(svg: Element): Map<string, Element[]> {
   return nodes
 }
 
-/** Scales a drawn diagram to fit its area, both ways, never above its natural size. */
-function fitDiagram(area: HTMLElement, svg: SVGSVGElement): void {
+/**
+ * Scales a drawn diagram to fit its area, both ways, never above its natural size. Exported for
+ * tests.
+ */
+export function fitDiagram(area: HTMLElement, svg: SVGSVGElement): void {
   const box = svg.viewBox.baseVal
-  if (!box || box.width === 0 || box.height === 0) {
+  // Why check the area is on the page: the ResizeObserver still fires after the transcript is
+  // redrawn and the old diagram is detached, when its computed style is empty and the sizes NaN.
+  if (!area.isConnected || !box || box.width === 0 || box.height === 0) {
     return
   }
   const style = getComputedStyle(area)
@@ -173,6 +178,10 @@ function fitDiagram(area: HTMLElement, svg: SVGSVGElement): void {
     MIN_FIT_SCALE,
     Math.min(1, width / box.width, Number.isFinite(height) ? height / box.height : 1)
   )
+  // A hidden area measures 0 wide: keep the last fit until it is shown again and resized.
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(scale)) {
+    return
+  }
   svg.style.maxWidth = 'none'
   svg.setAttribute('width', String(Math.round(box.width * scale)))
   svg.setAttribute('height', String(Math.round(box.height * scale)))

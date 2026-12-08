@@ -1,4 +1,4 @@
-// Bundles the editor frame and Monaco's editor worker into dist/. Run from anywhere: node build.mjs
+// Bundles the editor frame, the Code Explainer tab and Monaco's editor worker into dist/. Run from anywhere: node build.mjs
 import { build } from 'esbuild'
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -11,6 +11,7 @@ const watch = process.argv.includes('--watch')
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(dist, { recursive: true })
 copyFileSync(join(root, 'src/editor/editor.html'), join(dist, 'editor.html'))
+copyFileSync(join(root, 'src/panel/panel.html'), join(dist, 'panel.html'))
 
 // Orca's highlighter imports its regex engine the Vite way (`onig.wasm?url`): ship the file beside
 // editor.js and hand back its URL.
@@ -65,7 +66,8 @@ await Promise.all([
     // mermaid-runtime: loaded by URL only when a walkthrough is drawn (walkthrough.ts).
     entryPoints: {
       editor: 'src/editor/main.ts',
-      'mermaid-runtime': 'src/editor/mermaid-runtime.ts'
+      panel: 'src/panel/main.ts',
+      'mermaid-runtime': 'src/panel/mermaid-runtime.ts'
     },
     outdir: dist,
     format: 'esm',

@@ -101,8 +101,10 @@ export function installExplainMenu(
   setEnabled: (enabled: boolean) => void
   /** "As a change" is on: on by default, the chip turns it off for this editor. */
   asChange: () => boolean
-  /** The marks moved: show or hide the chip for the current selection. */
+  /** The marks moved: show or hide the chip while the menu is open. */
   refresh: () => void
+  /** Closes the menu (it returns with the next selection). */
+  hide: () => void
 } {
   let enabled = true
   let asChange = true
@@ -315,6 +317,11 @@ export function installExplainMenu(
       update()
     },
     asChange: () => asChange,
-    refresh: update
+    refresh() {
+      // Never reopens a menu closed with Escape or an action: only the chip follows the marks.
+      const selection = instance.getSelection()
+      chip.hidden = !(position !== null && selection && touchesChange(selection))
+    },
+    hide
   }
 }

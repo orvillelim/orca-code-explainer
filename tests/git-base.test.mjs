@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { BASE_MAX_BYTES, BaseRefused, checkRelativePath, readFileBase, readHead } from '../worker/git-base.mjs'
+import { BASE_MAX_BYTES, BaseRefused, checkRelativePath, readFileBase } from '../worker/git-base.mjs'
 
 const git = (cwd, ...args) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
@@ -37,7 +37,6 @@ test('a tracked, edited file gives its committed text and the HEAD commit', asyn
   assert.equal(base.status, 'tracked')
   assert.equal(base.text, 'print("one")\n')
   assert.equal(base.head, git(root, 'rev-parse', 'HEAD').trim())
-  assert.equal(await readHead(root), base.head)
 })
 
 test('paths with spaces and non-ASCII characters are read as written', async (t) => {
@@ -62,7 +61,6 @@ test('a repository with no commits says so', async (t) => {
   const root = await folder(t)
   await writeFile(join(root, 'a.rs'), 'fn main() {}\n')
   assert.deepEqual(await readFileBase(root, 'a.rs'), { status: 'no-commits', text: '', head: null })
-  assert.equal(await readHead(root), null)
 })
 
 test('a plain folder is not-git, with a reason and no error', async (t) => {

@@ -79,6 +79,23 @@ A flowchart of the selected code that you step through like a debugger, without 
 
 After any answer you can ask a follow-up, click a suggested question, stop the agent, or start a new conversation. Each workspace keeps its own conversation. To switch between Claude Code and Codex, pick one at the top of the Code Explainer tab: the two can't continue each other's conversations, so switching starts a new one.
 
+## Explain a change
+
+The Code Explainer editor marks the lines you changed since the last commit, the same lines Orca's diff shows:
+
+<p align="center"><img src="media/screenshots/explain-change-dark.png" width="640" alt="The Code Explainer editor with change marks: green bars on two added lines, a blue bar on a modified return line, a red wedge where a function was removed, Change 2 of 4 at the top right, and the selection menu with As a change checked above Explain, Break it down, Call hierarchy and Interactive."></p>
+
+- a **green bar** beside added lines, a **blue bar** beside modified lines, and a **red wedge** where lines were removed. The scrollbar shows the same marks.
+- **Hover a bar or wedge** to see the old lines, as they were at the last commit.
+- When the file opens with changes, the first changed block is in view. **Change 1 of 4 ↑ ↓** at the top right, or **⌥F5** / **⇧⌥F5**, moves between blocks.
+- The marks follow as you type or an agent edits the file. After you commit, they clear when you come back to the tab.
+
+**Explain a change:** select inside a marked block, or just put the cursor in one, and press `⌘⇧E` (or any of the four actions). The menu shows **As a change**, on by default: the agent gets the old and the new lines and explains what the code did before, what it does now, and why it matters. Click the chip off to explain the code as it is now. Break it down, Call hierarchy and Interactive keep their format and mark what is new or changed. The question reads `path:lines (change)` in the Code Explainer tab, and follow-ups work as usual.
+
+**From Source Control:** click the changed file (Orca's diff opens), then **Open file tab** in the diff's header. `.py`, `.go`, `.rs`, `.gd` and the other code files open straight in Code Explainer; for `.ts`, `.js`, `.json`, `.md`, `.css`, `.yaml` and `.toml`, also click **Code Explainer** beside **Source** at the top of the tab. Orca's diff view itself doesn't offer plugin editors.
+
+New files (untracked, or a repository with no commits yet) show every line as added. A staged rename compares with the old file. No marks are drawn, with a one-line note saying why, when the folder isn't a Git repository, Git isn't installed, or the workspace is on another host (SSH). Secret files (`.env`, keys), binary files and files over 512 KiB get no marks.
+
 ## The Code Explainer tab
 
 Answers live in their own tab in Orca's right sidebar, with the lightbulb icon, in the same row as Explorer, Agents, Source Control and Checks. Orca puts plugin tabs after its own, so it sits at the end of the row.
@@ -148,6 +165,7 @@ Local workspaces only: projects on SSH hosts aren't supported yet.
 ### What runs
 
 - **Orca's own CLI**, `orca` (the copy inside `/Applications/Orca.app` first, then your `PATH`), only to show the Code Explainer tab. No plugin API can pick which sidebar tab Orca shows, so the plugin runs `orca plugin list --json` once to find its own key, then `orca plugin open <key> --panel explain --json` when you pick an action or press **Show tab**. The palette command **Code Explainer: Show the Code Explainer tab** runs the same call. It changes only which tab the sidebar shows: it never brings Orca's window forward or takes focus. Orca's approval screen doesn't list this, because it isn't a host API. On Windows the plugin can't start `orca.cmd` this way, so the tab doesn't open by itself there; the editor tells you the answer is in the tab instead.
+- **Git**, read-only, for the change marks: `git rev-parse`, `git show HEAD:<file>`, `git ls-files` and `git diff --cached --name-status` (to follow a staged rename), in the workspace's folder. Each runs without a shell, with a 5-second timeout and an output cap, and never takes Git's index lock. It doesn't run for workspaces on another host.
 - **Your agent's CLI**, `claude` or `codex`, from your `PATH` (or `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). It starts for each question, signs in with your own login, and exits when the answer is done.
   - Its own file, shell and web tools are off. Its only tools are the plugin's three read-only ones: list, read and search project files.
   - It runs in an empty folder (`~/Library/Caches/orca-code-explainer/agents/…` on macOS), not in your project. It doesn't load your CLI settings, hooks or other MCP servers; your sign-in still works. That's also why it uses the model and effort from the plugin's settings, not the ones set in your CLI.
@@ -160,6 +178,7 @@ Local workspaces only: projects on SSH hosts aren't supported yet.
 ### What it reads
 
 - **The open file's location.** Orca doesn't tell plugins the file's path, so the plugin looks through your local workspaces, the focused one first, for the file with the same text. It only opens files of the types Code Explainer edits and of the right size, and the comparison happens on your computer. It remembers where it found each file, so a file you open again needs no search.
+- **The open file at the last commit** (`git show HEAD:<file>`), to mark what changed. Secret files are refused. When you explain a change, the old lines go to your agent with the new ones.
 - **Project instructions:** `CLAUDE.md` for Claude Code or `AGENTS.md` for Codex, from the project root and the folders down to the selected file. At the root it falls back to the other file when yours is missing.
 - **Files the agent asks for**, through the file server, inside that project only.
 

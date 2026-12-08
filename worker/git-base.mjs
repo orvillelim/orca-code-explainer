@@ -222,9 +222,3 @@ export async function readFileBase(root, relativePath, { run = runGit } = {}) {
   }
   return { status: 'added', text: '', head }
 }
-
-/** The commit HEAD names in `root`, or null (no repository, no commits, git missing). */
-export async function readHead(root, { run = runGit } = {}) {
-  const result = await run(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
-  return result.code === 0 ? result.stdout.toString('utf8').trim() : null
-}

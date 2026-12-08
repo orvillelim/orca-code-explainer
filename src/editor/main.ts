@@ -245,6 +245,8 @@ async function start(): Promise<void> {
       const [from, to] = blockLines(block)
       instance.setSelection(new monaco.Selection(from, 1, to, model.getLineMaxColumn(to)))
       instance.revealLinesInCenterIfOutsideViewport(from, to)
+      // The block is selected to show what is explained; the action already ran, so no menu.
+      menu.hide()
     }
     const contextLines = await orca.settings.get('contextLines').catch(() => undefined)
     const selection = captureSelection(

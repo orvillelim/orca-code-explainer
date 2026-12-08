@@ -10,8 +10,10 @@ import { fileURLToPath } from 'node:url'
 
 /** Where Orca's own CLI lives on macOS. Tried first: Orca starts the worker with a short PATH. */
 export const ORCA_APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
-/** How long one CLI call may take before it counts as failed. */
-export const CLI_TIMEOUT_MS = 10_000
+/** How long one CLI call may take before it counts as failed: showing a tab is quick or broken. */
+export const CLI_TIMEOUT_MS = 5_000
+/** `execFile` codes that mean the binary could not start, so the next candidate is tried. */
+const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'ENOTDIR'])
 
 /** A CLI failure the editor can show: `code` is the CLI's error code or one of ours. */
 export class CliError extends Error {
@@ -25,8 +27,9 @@ export class CliError extends Error {
 const unique = (values) => [...new Set(values.map((value) => value?.trim() ?? '').filter(Boolean))]
 
 /**
- * The `orca` binaries to try, in order. `CODE_EXPLAINER_ORCA_CLI` replaces the list (tests use it
- * to point at a fake or a missing binary).
+ * The `orca` binaries to try, in order. `CODE_EXPLAINER_ORCA_CLI` replaces the list. It is meant for
+ * tests (a fake or a missing binary) and left on on purpose: whoever can set Orca's environment
+ * already runs code as you.
  */
 export function orcaCandidates(env = process.env) {
   if (env.CODE_EXPLAINER_ORCA_CLI?.trim()) {
@@ -55,15 +58,17 @@ export function execRunner(bin, args, options = {}) {
       args,
       { env: cliEnv(), timeout: options.timeoutMs ?? CLI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        if (error && typeof error.code === 'string') {
+        if (error && SPAWN_ERRORS.has(error.code)) {
           resolve({ code: null, stdout: '', stderr: '', spawnError: error.code })
           return
         }
+        // Another string code (output over maxBuffer, ...) ran the CLI but failed in Node.
+        const failure = typeof error?.code === 'string' ? error.code : undefined
         resolve({
           code: error ? (typeof error.code === 'number' ? error.code : null) : 0,
           stdout: String(stdout ?? ''),
           stderr: String(stderr ?? ''),
-          timedOut: Boolean(error?.killed || error?.signal)
+          ...(failure ? { failure } : { timedOut: Boolean(error?.killed || error?.signal) })
         })
       }
     )
@@ -91,6 +96,9 @@ export async function runOrcaJson(args, options = {}) {
     })
     if (run.spawnError) {
       continue
+    }
+    if (run.failure) {
+      throw new CliError('cli_error', `${command} failed (${run.failure}).`, tried)
     }
     if (run.timedOut) {
       throw new CliError('timeout', `${command} did not answer in time.`, tried)
@@ -151,7 +159,8 @@ export function pickOwnKey(plugins, { id, root = PLUGIN_ROOT }) {
 
 /**
  * Shows one of this plugin's panels in Orca's right sidebar with `orca plugin open`. The plugin
- * key is looked up once and kept; a call that fails with a stale key looks it up again.
+ * key is looked up once and kept. Only `plugin_not_found` (the plugin was reinstalled or loaded as
+ * a dev copy since) looks it up again, once; any other failure keeps the key and fails at once.
  */
 export function createPanelRevealer({ id, panel, run = runOrcaJson, root = PLUGIN_ROOT }) {
   const memory = { good: null }
@@ -172,9 +181,11 @@ export function createPanelRevealer({ id, panel, run = runOrcaJson, root = PLUGI
       try {
         await open(key)
       } catch (error) {
-        // The plugin may have been reinstalled or loaded as a dev copy since: a new key.
-        if (!known || error?.code === 'cli_not_found' || error?.code === 'timeout') {
-          key = null
+        if (error?.code !== 'plugin_not_found') {
+          throw error
+        }
+        key = null
+        if (!known) {
           throw error
         }
         key = await findKey()

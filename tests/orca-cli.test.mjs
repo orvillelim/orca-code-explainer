@@ -6,6 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import activate, { deactivate } from '../worker/main.mjs'
 import {
+  CLI_TIMEOUT_MS,
   CliError,
   ORCA_APP_CLI,
   createPanelRevealer,
@@ -187,6 +188,56 @@ test('a stale key is looked up again once', async () => {
     'plugin open local.code-explainer --panel explain',
     'plugin open local.code-explainer --panel explain'
   ])
+})
+
+test('any other failure keeps the key and fails at once, with no retry', async () => {
+  const calls = []
+  let refuse = true
+  const run = async (args) => {
+    calls.push(args.join(' '))
+    if (args[1] === 'list') {
+      return { plugins: [{ pluginKey: 'local.code-explainer', status: 'running', isDev: true }] }
+    }
+    if (refuse) {
+      throw new CliError('no_workspace', 'No workspace is showing.')
+    }
+    return {}
+  }
+  const revealer = createPanelRevealer({ id: 'code-explainer', panel: 'explain', run, root: '/d' })
+  await assert.rejects(revealer.reveal(), (error) => error.code === 'no_workspace')
+  await assert.rejects(revealer.reveal(), (error) => error.code === 'no_workspace')
+  refuse = false
+  await revealer.reveal()
+  assert.deepEqual(calls, [
+    'plugin list',
+    'plugin open local.code-explainer --panel explain',
+    'plugin open local.code-explainer --panel explain',
+    'plugin open local.code-explainer --panel explain'
+  ])
+})
+
+test('a CLI that started but failed in Node is cli_error, not a missing binary', async () => {
+  const order = []
+  const runner = async (bin) => {
+    order.push(bin)
+    return { code: null, stdout: '', stderr: '', failure: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }
+  }
+  await assert.rejects(
+    runOrcaJson(['plugin', 'list'], { runner, candidates: ['a', 'b'] }),
+    (error) => error.code === 'cli_error' && /MAXBUFFER/.test(error.message)
+  )
+  assert.deepEqual(order, ['a'])
+})
+
+test('one CLI call waits at most 5 seconds by default', async () => {
+  let timeout
+  const runner = async (bin, args, options) => {
+    timeout = options.timeoutMs
+    return { code: 0, stdout: '{"ok":true,"result":{}}', stderr: '' }
+  }
+  await runOrcaJson(['plugin', 'list'], { runner, candidates: ['a'] })
+  assert.equal(timeout, CLI_TIMEOUT_MS)
+  assert.equal(CLI_TIMEOUT_MS, 5000)
 })
 
 /** The worker with its requests and commands, and a revealer stand-in. */

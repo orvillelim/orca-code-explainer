@@ -83,13 +83,13 @@ export function createExplainPane(root: HTMLElement, actions: ExplainPaneActions
   zoomGroup.hidden = true
   const zoomOut = element('button', 'pane-button pane-icon', '−')
   zoomOut.type = 'button'
-  zoomOut.title = 'Zoom this pane out (⌘⌥- or ⌘ + scroll over it)'
+  zoomOut.title = 'Zoom this tab out (⌘⌥- or ⌘ + scroll over it)'
   const zoomLabel = element('button', 'pane-button pane-zoom-level', '100%')
   zoomLabel.type = 'button'
-  zoomLabel.title = 'Reset this pane’s zoom (⌘⌥0)'
+  zoomLabel.title = 'Reset this tab’s zoom (⌘⌥0)'
   const zoomIn = element('button', 'pane-button pane-icon', '+')
   zoomIn.type = 'button'
-  zoomIn.title = 'Zoom this pane in (⌘⌥= or ⌘ + scroll over it)'
+  zoomIn.title = 'Zoom this tab in (⌘⌥= or ⌘ + scroll over it)'
   zoomGroup.append(zoomOut, zoomLabel, zoomIn)
   const reset = element('button', 'pane-button', 'New')
   reset.type = 'button'

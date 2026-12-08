@@ -62,6 +62,7 @@ export type WorkspaceContext = {
 export type FocusedWorkspace = {
   workspaceId: string | null
   name: string | null
+  branch: string | null
   /** Orca lists it as a project workspace on this computer, so code from it can be explained. */
   local: boolean
 }
@@ -87,9 +88,10 @@ declare module 'orca' {
   interface PluginRequests {
     locate: { input: { fingerprint: TextFingerprint }; output: LocatedFile }
     explain: {
-      input: { selection: ExplainSelection; mode?: ExplainMode }
-      /** The worker also shows the Code Explainer tab; `revealError` says why it could not. */
-      output: { started: true; revealed: boolean; revealError?: string }
+      /** `requestId` comes back in `revealFailed`, so only the editor that asked shows it. */
+      input: { selection: ExplainSelection; mode?: ExplainMode; requestId?: string }
+      /** Answers once the turn starts; the worker then shows the tab without holding this up. */
+      output: { started: true }
     }
     ask: {
       /** `shown` replaces a long prompt in the transcript. */
@@ -112,8 +114,10 @@ declare module 'orca' {
     conversation: ConversationSnapshot
     /** Highlight a walkthrough step's lines in the editor showing that file. */
     stepLines: StepLines
-    /** An explain could not switch the sidebar to the tab. */
-    revealFailed: { workspaceId: string; message: string }
+    /** An explain went to this workspace's conversation: the tab shows it until the focus moves. */
+    focusConversation: { workspaceId: string; name: string | null; branch: string | null }
+    /** An explain could not switch the sidebar to the tab. `turnId`: the turn it started. */
+    revealFailed: { workspaceId: string; message: string; turnId?: string; requestId?: string }
   }
 }
 

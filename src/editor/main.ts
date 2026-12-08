@@ -143,6 +143,13 @@ async function start(): Promise<void> {
     instance.revealLinesInCenterIfOutsideViewport(from, to)
   }
   orca.plugin.on('stepLines', highlightStepLines)
+  // The explain this editor sent last: only its failure to show the tab is this editor's to show.
+  let pendingRequest: string | null = null
+  orca.plugin.on('revealFailed', ({ requestId }) => {
+    if (requestId && requestId === pendingRequest) {
+      notice.show(REVEAL_FAILED_NOTICE, { showTab: true })
+    }
+  })
   orca.on('theme', () => monaco.editor.setTheme(themeName()))
   installEditorZoom({ instance, editorZoomedByOrca })
 
@@ -188,11 +195,10 @@ async function start(): Promise<void> {
     if (!selection) {
       return
     }
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    pendingRequest = requestId
     try {
-      const { revealed } = await orca.plugin.request('explain', { selection, mode })
-      if (!revealed) {
-        notice.show(REVEAL_FAILED_NOTICE, { showTab: true })
-      }
+      await orca.plugin.request('explain', { selection, mode, requestId })
     } catch (error) {
       notice.show(errorMessage(error), { showTab: true })
     }

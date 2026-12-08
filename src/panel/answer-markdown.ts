@@ -53,7 +53,7 @@ function markAskNext(body: HTMLElement): void {
   }
 }
 
-/** Monaco token types as the pane's palette classes (`tok-*` in editor.css). */
+/** Monaco token types as the pane's palette classes (`tok-*` in pane.css). */
 const TOKEN_CLASSES: [string, string][] = [
   ['comment', 'comment'],
   ['string.escape', 'number'],
@@ -128,8 +128,22 @@ function listenForAskNext(body: HTMLElement, ask: (text: string) => void): void 
 }
 
 // Finished answers never change, so each is built once and kept, live: a walkthrough keeps its
-// step and its listeners while the transcript re-renders around it.
+// step and its listeners while the transcript re-renders around it. The tab lives for the whole
+// session and shows every workspace's answers, so only the most recently drawn are kept.
 const finished = new Map<string, HTMLElement>()
+export const FINISHED_KEPT = 60
+
+/** Keeps `key` as the most recently used answer and drops the oldest past the cap. */
+function keepFinished(key: string, body: HTMLElement): void {
+  finished.delete(key)
+  finished.set(key, body)
+  for (const oldest of finished.keys()) {
+    if (finished.size <= FINISHED_KEPT) {
+      break
+    }
+    finished.delete(oldest)
+  }
+}
 
 /** An answer's body: sanitized Markdown, colored code, and interactive walkthroughs once done. */
 export function answerBody(
@@ -140,6 +154,7 @@ export function answerBody(
 ): HTMLElement {
   const cached = done ? finished.get(key) : undefined
   if (cached) {
+    keepFinished(key, cached)
     return cached
   }
   const body = document.createElement('div')
@@ -158,6 +173,6 @@ export function answerBody(
       void paintCode(code, language).catch(() => undefined)
     }
   }
-  finished.set(key, body)
+  keepFinished(key, body)
   return body
 }

@@ -1,8 +1,10 @@
 // The committed text of a project file (its version at HEAD), so the editor can mark what changed
 // since the last commit. Read-only git only: `rev-parse`, `ls-files`, `show` and `diff`, each run
-// with execFile (no shell), a timeout, an output cap and `--` or `./` before every path.
+// with execFile (no shell), a timeout, an output cap and `--` or `./` before every path. Paths are
+// literal (`--literal-pathspecs`, so `[slug].tsx` is not a pattern), and no fsmonitor hook runs.
 import { execFile } from 'node:child_process'
-import { posix } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { join, posix, relative, sep } from 'node:path'
 import { isSecretFile, projectFile } from './project-reader.mjs'
 
 /** The largest committed text sent to the editor: answers to the frame are at most 1 MiB of JSON. */
@@ -11,13 +13,15 @@ export const BASE_MAX_BYTES = 512 * 1024
 export const GIT_TIMEOUT_MS = 5_000
 /** Output cap for listings (`diff --name-status`): a huge staged change is not worth waiting for. */
 const LIST_MAX_BYTES = 4 * 1024 * 1024
+/** How many repositories deep a file may sit (a submodule inside a submodule). */
+const NESTED_MAX = 3
 /** `execFile` codes that mean git could not start at all. */
 const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'ENOTDIR'])
 
 /**
- * Why a file has no committed text to compare with. `refused` and `failed` carry the reason; the
- * others are states, not errors.
- * @typedef {'tracked' | 'renamed' | 'added' | 'untracked' | 'no-commits' | 'not-git' | 'unavailable'} BaseStatus
+ * How a file relates to the last commit. `not-git`, `ignored` and `unavailable` carry a reason;
+ * the others are states, not errors.
+ * @typedef {'tracked' | 'renamed' | 'added' | 'untracked' | 'no-commits' | 'ignored' | 'not-git' | 'unavailable'} BaseStatus
  */
 
 /** A refusal the editor shows as is: a secret, a path outside the project, binary or too large. */
@@ -52,7 +56,18 @@ export function runGit(cwd, args, { maxBytes = BASE_MAX_BYTES + 1, timeoutMs = G
   return new Promise((resolve) => {
     execFile(
       'git',
-      ['-c', 'core.quotepath=off', '-c', 'color.ui=false', ...args],
+      [
+        // A read must not start the user's fsmonitor hook (a configured program) or take locks.
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'core.quotepath=off',
+        '-c',
+        'color.ui=false',
+        // Paths are file names, never patterns: `[slug].tsx` must not match `s.tsx`.
+        '--literal-pathspecs',
+        ...args
+      ],
       { cwd, env: gitEnv(), timeout: timeoutMs, maxBuffer: maxBytes, encoding: 'buffer' },
       (error, stdout, stderr) => {
         if (error && SPAWN_ERRORS.has(error.code)) {
@@ -113,6 +128,15 @@ function blobText(result, relativePath) {
 
 /** Why git gave no answer, as a short reason the editor can show. */
 function unavailable(result) {
+  if (/dubious ownership/.test(result.stderr ?? '')) {
+    return {
+      status: 'unavailable',
+      text: '',
+      head: null,
+      reason:
+        'Git refuses this folder: it belongs to another user. Add it to safe.directory to see the marks.'
+    }
+  }
   if (result.spawnError) {
     return { status: 'unavailable', text: '', head: null, reason: 'Git is not installed or not on PATH.' }
   }
@@ -159,12 +183,15 @@ async function renamedFrom(root, topLevelPrefix, relativePath, run) {
  * - `renamed`: a staged rename; `text` is the old file's committed text and `basePath` its path
  *   relative to `root`.
  * - `added` (staged, not in HEAD), `untracked`, `no-commits`: `text` is empty, so every line is new.
- * - `not-git` (no repository) and `unavailable` (git missing or stuck): no marks; `reason` says why.
+ * - `ignored` (by .gitignore), `not-git` (no repository) and `unavailable` (git missing, stuck or
+ *   refusing the folder): no marks; `reason` says why.
+ * A file of a submodule or of a repository inside the project compares with that repository's
+ * last commit; `repository` names its folder.
  * Throws `BaseRefused` for secrets, paths leaving the project, binary and too-large files.
  * @param {string} root
  * @param {string} relativePath
  * @param {{ run?: typeof runGit }} [options]
- * @returns {Promise<{ status: BaseStatus, text: string, head: string | null, basePath?: string, reason?: string }>}
+ * @returns {Promise<{ status: BaseStatus, text: string, head: string | null, basePath?: string, repository?: string, reason?: string }>}
  */
 export async function readFileBase(root, relativePath, { run = runGit } = {}) {
   const path = checkRelativePath(relativePath)
@@ -176,7 +203,55 @@ export async function readFileBase(root, relativePath, { run = runGit } = {}) {
       throw new BaseRefused('The file is outside this project folder.')
     }
   }
+  return readInRepository(root, path, run, 0)
+}
 
+/**
+ * The folder of `path` (relative to `root`) that exists, closest to the file: where to ask git
+ * which repository the file belongs to. `root` itself when none below it does.
+ */
+async function existingFolder(root, path) {
+  let folder = posix.dirname(path)
+  while (folder !== '.' && folder !== '') {
+    const found = await stat(join(root, folder)).catch(() => null)
+    if (found?.isDirectory()) {
+      return folder
+    }
+    folder = posix.dirname(folder)
+  }
+  return '.'
+}
+
+/**
+ * The top folder of the repository nested inside `root` that holds `path` (a submodule, or a
+ * repository cloned into the project), relative to `root`; null when `path` is in `root`'s own.
+ */
+async function nestedRepository(root, path, run) {
+  const folder = await existingFolder(root, path)
+  if (folder === '.') {
+    return null
+  }
+  const [outer, inner] = await Promise.all([
+    run(root, ['rev-parse', '--show-toplevel']),
+    run(join(root, folder), ['rev-parse', '--show-toplevel'])
+  ])
+  if (outer.code !== 0 || inner.code !== 0) {
+    return null
+  }
+  const top = inner.stdout.toString('utf8').trim()
+  if (top === outer.stdout.toString('utf8').trim()) {
+    return null
+  }
+  // git prints real paths (symlinks resolved), so `root` is compared resolved too.
+  const nested = relative(await realpath(root), top).split(sep).join('/')
+  if (!nested || nested.startsWith('..') || posix.isAbsolute(nested)) {
+    return null
+  }
+  return nested
+}
+
+/** `readFileBase` inside one repository; `depth` counts the nested ones entered. */
+async function readInRepository(root, path, run, depth) {
   const repo = await run(root, ['rev-parse', '--show-prefix'])
   const noAnswer = unavailable(repo)
   if (noAnswer) {
@@ -190,12 +265,12 @@ export async function readFileBase(root, relativePath, { run = runGit } = {}) {
 
   const headResult = await run(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
   if (headResult.code !== 0) {
-    return { status: 'no-commits', text: '', head: null }
+    return (await inNested(root, path, run, depth)) ?? { status: 'no-commits', text: '', head: null }
   }
   const head = headResult.stdout.toString('utf8').trim()
 
   // `HEAD:./<path>` is read relative to `root`, wherever it sits in the repository.
-  const shown = await run(root, ['show', '--no-textconv', `HEAD:./${path}`])
+  const shown = await run(root, ['show', '--no-textconv', `HEAD:./${path}`, '--'])
   const shownFailure = unavailable(shown)
   if (shownFailure) {
     return shownFailure
@@ -204,9 +279,24 @@ export async function readFileBase(root, relativePath, { run = runGit } = {}) {
     return { status: 'tracked', text: blobText(shown, path), head }
   }
 
-  // Not in HEAD: a staged rename keeps its old text; a staged new file or an untracked one has none.
+  // Not in HEAD. A file of a submodule or of a repository inside this one compares with that
+  // repository's last commit, not with this one's (where it is not, or is a gitlink).
+  const nested = await inNested(root, path, run, depth)
+  if (nested) {
+    return nested
+  }
+  // A staged rename keeps its old text; a staged new file or an untracked one has none.
   const indexed = await run(root, ['ls-files', '--error-unmatch', '--', path])
   if (indexed.code !== 0) {
+    const ignored = await run(root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--', path])
+    if (ignored.code === 0 && ignored.stdout.length > 0) {
+      return {
+        status: 'ignored',
+        text: '',
+        head,
+        reason: 'Git ignores this file (.gitignore), so it has no last commit to compare with.'
+      }
+    }
     return { status: 'untracked', text: '', head }
   }
   const from = await renamedFrom(root, prefix, path, run)
@@ -215,10 +305,30 @@ export async function readFileBase(root, relativePath, { run = runGit } = {}) {
     if (isSecretFile(basePath)) {
       throw new BaseRefused('Secret and key files are not read.')
     }
-    const old = await run(root, ['show', '--no-textconv', `HEAD:./${basePath}`])
+    const old = await run(root, ['show', '--no-textconv', `HEAD:./${basePath}`, '--'])
     if (old.code === 0 || old.failure === 'too-large') {
       return { status: 'renamed', text: blobText(old, basePath), head, basePath }
     }
   }
   return { status: 'added', text: '', head }
+}
+
+/**
+ * The base read in the repository nested inside `root` that holds `path`, with `repository` (that
+ * repository's folder) and `basePath` relative to `root`; null when `path` is in `root`'s own.
+ */
+async function inNested(root, path, run, depth) {
+  if (depth >= NESTED_MAX) {
+    return null
+  }
+  const nested = await nestedRepository(root, path, run)
+  if (nested === null) {
+    return null
+  }
+  const base = await readInRepository(join(root, nested), posix.relative(nested, path), run, depth + 1)
+  return {
+    ...base,
+    repository: posix.join(nested, base.repository ?? ''),
+    ...(base.basePath === undefined ? {} : { basePath: posix.join(nested, base.basePath) })
+  }
 }

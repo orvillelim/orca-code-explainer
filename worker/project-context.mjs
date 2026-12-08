@@ -36,9 +36,9 @@ export function formatExplanationRequest(selection, mode) {
 
 /**
  * Each block with its old lines cut from `baseText` (the committed text), and its new text, both
- * within a shared budget; `trimmed` marks a block cut to fit.
+ * within a shared budget; `trimmed` marks a block cut to fit, here or by the editor.
  * @param {string} baseText
- * @param {{ oldStart: number, oldLines: number, newStart: number, newLines: number, newText: string }[]} blocks
+ * @param {{ oldStart: number, oldLines: number, newStart: number, newLines: number, newText: string, trimmed?: boolean }[]} blocks
  */
 export function withOldLines(baseText, blocks) {
   const oldLines = splitLines(baseText)
@@ -57,7 +57,10 @@ export function withOldLines(baseText, blocks) {
       newLines: block.newLines,
       oldText,
       newText,
-      trimmed: oldText.length < full.length || newText.length < block.newText.length
+      trimmed:
+        block.trimmed === true ||
+        oldText.length < full.length ||
+        newText.length < block.newText.length
     }
   })
 }
@@ -85,7 +88,7 @@ function describeBlock(block, index, total) {
  * is, each block's old lines (read from HEAD by the worker) and new lines, then the selection and
  * its surroundings as in `formatExplanationRequest`.
  * @param {import('../src/protocol').ExplainSelection} selection
- * @param {{ status: string, basePath?: string, blocks: { oldStart: number, oldLines: number, newStart: number, newLines: number, oldText: string, newText: string, trimmed: boolean }[] }} change
+ * @param {{ status: string, basePath?: string, omitted?: number, blocks: { oldStart: number, oldLines: number, newStart: number, newLines: number, oldText: string, newText: string, trimmed: boolean }[] }} change
  * @param {import('../src/explain-modes.mjs').ExplainMode} mode
  */
 export function formatChangeRequest(selection, change, mode) {
@@ -115,6 +118,9 @@ export function formatChangeRequest(selection, change, mode) {
     EXPLAIN_MODES[mode].changePrompt,
     `Changed code: ${path}, ${lines}, compared with the last commit (HEAD).${origin} Line numbers "now" are the file as it is in the editor, unsaved edits included.`,
     ...blocks,
+    change.omitted > 0
+      ? `The selection touches ${change.omitted} more changed ${change.omitted === 1 ? 'block' : 'blocks'} after these, left out to keep the request small; read the file with read_project_file if they matter.`
+      : '',
     selection.trimmed
       ? 'The selection was cut to fit; ask for the rest with read_project_file.'
       : '',

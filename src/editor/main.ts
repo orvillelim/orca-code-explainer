@@ -2,7 +2,7 @@ import './editor.css'
 import { monaco } from '../shared/monaco-setup'
 import { blockLines } from '../shared/line-diff.mjs'
 import { captureSelection, CURSOR_IN_CHANGE, installExplainMenu } from './selection-action'
-import { lastSelectedLine } from './change-view'
+import { capBlocks, debounced, fitExplainInput, lastSelectedLine, rateLimit } from './change-view'
 import { installChangeMarks } from './change-marks'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
@@ -21,6 +21,11 @@ function byId(id: string): HTMLElement {
 }
 
 registerGodotLanguages()
+
+/** Returning to the tab fires several events at once: the marks re-read once, after this pause. */
+const REFRESH_DELAY_MS = 250
+/** An unknown file (new, unsaved) is searched for at most this often. */
+const LOCATE_INTERVAL_MS = 10_000
 
 const orca = globalThis.orca
 const editorRoot = byId('editor')
@@ -182,21 +187,28 @@ async function start(): Promise<void> {
   })
   const cursorInChange = instance.createContextKey<boolean>(CURSOR_IN_CHANGE, false)
   marks.onCursorInBlock((inBlock) => cursorInChange.set(inBlock))
+  /** An unknown file is searched for again now and then, not on every push: searching reads files. */
+  const mayLocate = rateLimit(LOCATE_INTERVAL_MS)
   /** Finds the file again when it is still unknown (it may have been saved since), then re-reads. */
-  const refreshMarks = (): void => {
+  const refreshNow = (): void => {
     if (file?.relativePath) {
       marks.refresh()
+      return
+    }
+    if (!mayLocate()) {
       return
     }
     void locate(model.getValue())
       .then((located) => {
         if (located.relativePath) {
           applyLocated(located)
+          marks.refresh()
         }
-        marks.refresh()
       })
       .catch(() => undefined)
   }
+  // Coming back fires both `focus` and `visibilitychange`: one read for both.
+  const refreshMarks = debounced(refreshNow, REFRESH_DELAY_MS)
   // A commit leaves the text alone, so the marks re-read HEAD when the tab or window comes back,
   // when another editor saw HEAD move, and when Orca pushes new text (an agent's edit).
   document.addEventListener('visibilitychange', () => {
@@ -205,9 +217,10 @@ async function start(): Promise<void> {
     }
   })
   window.addEventListener('focus', refreshMarks)
-  orca.plugin.on('headMoved', ({ workspaceId }) => {
-    if (workspaceId === file?.workspaceId) {
-      marks.refresh()
+  orca.plugin.on('headMoved', ({ workspaceId, head }) => {
+    // This editor's own read may be what told the worker HEAD moved: then it is current already.
+    if (workspaceId === file?.workspaceId && marks.base()?.head !== head) {
+      refreshMarks()
     }
   })
   session.onReplace(() => {
@@ -268,7 +281,17 @@ async function start(): Promise<void> {
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
     pendingRequest = requestId
     try {
-      await orca.plugin.request('explain', { selection, mode, requestId })
+      // Cut to the frame's request limit: a large new file is one block as long as the file.
+      const answer = await orca.plugin.request(
+        'explain',
+        fitExplainInput({ selection, mode, requestId })
+      )
+      if (!answer.started) {
+        marks.refresh()
+        notice.show(
+          'The last commit changed since the marks were drawn. They are up to date now: explain again.'
+        )
+      }
     } catch (error) {
       notice.show(errorMessage(error), { showTab: true })
     }
@@ -281,11 +304,16 @@ async function start(): Promise<void> {
       endColumn: selection.endColumn
     })
     const touched = marks.touching(selection.startLine, last)
-    if (touched.length === 0) {
+    const base = marks.base()
+    if (touched.length === 0 || !base) {
       return undefined
     }
+    // A selection over many changes sends the first ones and says how many more there are.
+    const { blocks, omitted } = capBlocks(touched)
     return {
-      blocks: touched.map(({ oldStart, oldLines, newStart, newLines }) => ({
+      baseHash: base.hash,
+      ...(omitted > 0 ? { omitted } : {}),
+      blocks: blocks.map(({ oldStart, oldLines, newStart, newLines }) => ({
         oldStart,
         oldLines,
         newStart,

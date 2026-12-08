@@ -7,7 +7,8 @@ export type ChangeBlock = {
   newLines: number
 }
 export function splitLines(text: string): string[]
-export function diffLines(oldText: string, newText: string): ChangeBlock[]
+/** Each side is a text, or its lines as `splitLines` gives them. */
+export function diffLines(oldText: string | readonly string[], newText: string | readonly string[]): ChangeBlock[]
 export function blockLines(block: ChangeBlock): [number, number]
 export function blocksTouching(blocks: ChangeBlock[], startLine: number, endLine: number): ChangeBlock[]
 export function blockAt(blocks: ChangeBlock[], line: number): number

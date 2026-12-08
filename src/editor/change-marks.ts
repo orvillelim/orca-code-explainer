@@ -12,6 +12,7 @@ import {
   type ChangeBlock
 } from '../shared/line-diff.mjs'
 import type { FileBase } from '../protocol'
+import { fingerprintText } from '../text-fingerprint.mjs'
 import { baseNote, changeLabel, stepBlock } from './change-view'
 
 /** How long typing must pause before the marks follow. */
@@ -33,10 +34,12 @@ type Options = {
 export type ChangeMarks = {
   /** Reads the committed text again (a commit, the tab shown again, the file found). */
   refresh: () => void
-  /** The blocks a selection of lines touches. */
+  /** The blocks a selection of lines touches, as the buffer is now (a pending diff runs first). */
   touching: (startLine: number, endLine: number) => ChangeBlock[]
-  /** The block at the cursor's line, if any. */
+  /** The block at the cursor's line, if any, as the buffer is now. */
   atCursor: () => ChangeBlock | null
+  /** The committed text's fingerprint and HEAD the blocks were diffed against; null without one. */
+  base: () => { hash: string; head: string | null } | null
   /** Called when the cursor enters or leaves a block. */
   onCursorInBlock: (listener: (inBlock: boolean) => void) => void
   /** Called after the blocks were computed again. */
@@ -52,7 +55,9 @@ export function installChangeMarks(
     throw new Error('The editor has no model.')
   }
   const decorations = instance.createDecorationsCollection()
+  /** The committed text as lines, kept as read: each diff compares the buffer with these. */
   let baseLines: string[] | null = null
+  let baseInfo: { hash: string; head: string | null } | null = null
   let blocks: ChangeBlock[] = []
   /** Scrolled to the first change once, when the file opened with changes. */
   let revealedFirst = false
@@ -185,7 +190,15 @@ export function installChangeMarks(
   instance.onMouseLeave(hideHover)
 
   // --- Decorations ---
+  /** The gutter's colors (editor.css), for the overview ruler too. */
+  const color = (name: string, fallback: string): string =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
   const draw = (): void => {
+    const colors = {
+      added: color('--changes-added', '#2ea043'),
+      modified: color('--changes-modified', '#2090d3'),
+      deleted: color('--changes-deleted', '#e5534b')
+    }
     decorations.set(
       blocks.map((block) => {
         const [from, to] = blockLines(block)
@@ -195,7 +208,7 @@ export function installChangeMarks(
             options: {
               linesDecorationsClassName: `changes-gutter changes-deleted${block.newStart === 0 ? ' changes-deleted-top' : ''}`,
               overviewRuler: {
-                color: 'rgba(229, 83, 75, 0.8)',
+                color: colors.deleted,
                 position: monaco.editor.OverviewRulerLane.Left
               }
             }
@@ -209,7 +222,7 @@ export function installChangeMarks(
             className: `changes-line-${kind}`,
             linesDecorationsClassName: `changes-gutter changes-${kind}`,
             overviewRuler: {
-              color: kind === 'added' ? 'rgba(46, 160, 67, 0.8)' : 'rgba(32, 144, 211, 0.8)',
+              color: colors[kind],
               position: monaco.editor.OverviewRulerLane.Left
             }
           }
@@ -218,12 +231,23 @@ export function installChangeMarks(
     )
   }
 
+  // A theme switch changes the colors: `dark` on <html>.
+  new MutationObserver(draw).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class']
+  })
+
   const listeners: ((inBlock: boolean) => void)[] = []
   const blockListeners: (() => void)[] = []
   let inBlock = false
+  /** A diff waiting for typing to pause. */
+  let diffTimer: ReturnType<typeof setTimeout> | undefined
   const updateCursor = (): void => {
     const line = instance.getPosition()?.lineNumber ?? 1
-    const now = blockAt(blocks, line) !== -1
+    // While a diff is pending the blocks are old: the cursor is on a line just edited, which is a
+    // change until the diff says otherwise, so the shortcut works on it at once (explaining runs
+    // the pending diff first, `flush`).
+    const now = (diffTimer !== undefined && baseLines !== null) || blockAt(blocks, line) !== -1
     if (now !== inBlock) {
       inBlock = now
       listeners.forEach((listener) => listener(now))
@@ -237,7 +261,7 @@ export function installChangeMarks(
     if (baseLines === null || model.getLineCount() > MAX_DIFF_LINES) {
       blocks = []
     } else {
-      blocks = diffLines(baseLines.join('\n'), model.getValue())
+      blocks = diffLines(baseLines, model.getValue())
     }
     draw()
     updateCursor()
@@ -255,11 +279,22 @@ export function installChangeMarks(
     }
   }
 
-  let diffTimer: ReturnType<typeof setTimeout> | undefined
   model.onDidChangeContent(() => {
     clearTimeout(diffTimer)
-    diffTimer = setTimeout(recompute, DIFF_DELAY_MS)
+    diffTimer = setTimeout(() => {
+      diffTimer = undefined
+      recompute()
+    }, DIFF_DELAY_MS)
+    updateCursor()
   })
+  /** Runs a diff still waiting for typing to pause, so the blocks match the buffer now. */
+  const flush = (): void => {
+    if (diffTimer !== undefined) {
+      clearTimeout(diffTimer)
+      diffTimer = undefined
+      recompute()
+    }
+  }
   instance.onDidChangeCursorPosition(updateCursor)
 
   const go = (direction: 1 | -1): void => {
@@ -300,6 +335,7 @@ export function installChangeMarks(
         if (mine !== generation) {
           return
         }
+        baseInfo = null
         if (base === null) {
           // The file is not known yet (new or unsaved): no marks until it is.
           baseLines = null
@@ -315,6 +351,9 @@ export function installChangeMarks(
           return
         }
         baseLines = splitLines(base.text)
+        baseInfo = { hash: fingerprintText(base.text).hash, head: base.head }
+        clearTimeout(diffTimer)
+        diffTimer = undefined
         recompute()
         if (model.getLineCount() > MAX_DIFF_LINES) {
           showNote(`No change marks: files over ${MAX_DIFF_LINES.toLocaleString()} lines are not compared.`)
@@ -325,6 +364,7 @@ export function installChangeMarks(
           return
         }
         baseLines = null
+        baseInfo = null
         recompute()
         showNote(`No change marks: ${error instanceof Error ? error.message : String(error)}`)
       })
@@ -333,11 +373,16 @@ export function installChangeMarks(
 
   return {
     refresh,
-    touching: (startLine, endLine) => blocksTouching(blocks, startLine, endLine),
+    touching: (startLine, endLine) => {
+      flush()
+      return blocksTouching(blocks, startLine, endLine)
+    },
     atCursor: () => {
+      flush()
       const index = blockAt(blocks, instance.getPosition()?.lineNumber ?? 1)
       return index === -1 ? null : blocks[index]
     },
+    base: () => (baseLines === null ? null : baseInfo),
     onCursorInBlock: (listener) => {
       listeners.push(listener)
     },

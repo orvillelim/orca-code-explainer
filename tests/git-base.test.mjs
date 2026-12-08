@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -150,10 +150,105 @@ test('only read-only git commands run, never through a shell, with paths after -
   const commands = new Set(calls.map((args) => args[0]))
   assert.deepEqual([...commands].sort(), ['diff', 'ls-files', 'rev-parse', 'show'])
   for (const args of calls.filter((args) => args[0] === 'show')) {
-    assert.match(args.at(-1), /^HEAD:\.\//)
+    // The revision, then `--`: nothing after it can be read as an option or a path.
+    assert.match(args.at(-2), /^HEAD:\.\//)
+    assert.equal(args.at(-1), '--')
   }
   assert.ok(calls.find((args) => args[0] === 'ls-files').includes('--'))
   // A path that looks like an option is still a path.
   await writeFile(join(root, '--output=x.py'), 'y = 2\n')
   assert.equal((await readFileBase(root, '--output=x.py')).status, 'untracked')
+})
+
+test('glob characters in a path are literal: an untracked [ab].ts is not the committed a.ts', async (t) => {
+  const root = await folder(t)
+  await commitFile(root, 'a.ts', 'export const a = 1\n')
+  await commitFile(root, 'app/[slug].tsx', 'export default 1\n')
+  await writeFile(join(root, '[ab].ts'), 'export const b = 2\n')
+  // Read as a pattern, `[ab].ts` matches the committed a.ts and the file passes for staged.
+  assert.equal((await readFileBase(root, '[ab].ts')).status, 'untracked')
+  await writeFile(join(root, 'app/[slug].tsx'), 'export default 2\n')
+  assert.deepEqual(await readFileBase(root, 'app/[slug].tsx'), {
+    status: 'tracked', text: 'export default 1\n', head: git(root, 'rev-parse', 'HEAD').trim()
+  })
+  await writeFile(join(root, '*.ts'), 'x\n')
+  assert.equal((await readFileBase(root, '*.ts')).status, 'untracked')
+})
+
+test('an ignored file says so instead of showing every line as added', async (t) => {
+  const root = await folder(t)
+  await commitFile(root, '.gitignore', 'build/\n*.log\n')
+  await mkdir(join(root, 'build'))
+  await writeFile(join(root, 'build/out.js'), 'x\n')
+  await writeFile(join(root, 'debug.log'), 'x\n')
+  for (const path of ['build/out.js', 'debug.log']) {
+    const base = await readFileBase(root, path)
+    assert.equal(base.status, 'ignored')
+    assert.match(base.reason, /ignores this file/)
+  }
+})
+
+test('a submodule file compares with the submodule\'s last commit, not as all added', async (t) => {
+  const outer = await folder(t)
+  const inner = await folder(t)
+  await commitFile(inner, 'lib/util.py', 'def util():\n    return 1\n')
+  await commitFile(outer, 'README.md', '# app\n')
+  git(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner, 'vendor/inner')
+  git(outer, 'commit', '-q', '-m', 'add submodule')
+  await writeFile(join(outer, 'vendor/inner/lib/util.py'), 'def util():\n    return 2\n')
+  const base = await readFileBase(outer, 'vendor/inner/lib/util.py')
+  assert.deepEqual(base, {
+    status: 'tracked',
+    text: 'def util():\n    return 1\n',
+    head: git(join(outer, 'vendor/inner'), 'rev-parse', 'HEAD').trim(),
+    repository: 'vendor/inner'
+  })
+  // A new file in the submodule is untracked there.
+  await writeFile(join(outer, 'vendor/inner/lib/new.py'), 'x = 1\n')
+  assert.equal((await readFileBase(outer, 'vendor/inner/lib/new.py')).status, 'untracked')
+})
+
+test('a repository cloned inside the project (not a submodule) compares with its own commit', async (t) => {
+  const outer = await folder(t)
+  await commitFile(outer, 'README.md', '# app\n')
+  const nested = join(outer, 'tools/checker')
+  await mkdir(nested, { recursive: true })
+  git(nested, 'init', '-q', '-b', 'main')
+  await commitFile(nested, 'check.sh', 'echo one\n')
+  await writeFile(join(nested, 'check.sh'), 'echo two\n')
+  const base = await readFileBase(outer, 'tools/checker/check.sh')
+  assert.deepEqual([base.status, base.text], ['tracked', 'echo one\n'])
+})
+
+test('reads never start the repository\'s fsmonitor hook', async (t) => {
+  const root = await folder(t)
+  await commitFile(root, 'a.py', 'x = 1\n')
+  await writeFile(join(root, 'b.py'), 'y = 2\n')
+  const marker = join(root, '..', `${root.split('/').pop()}-fsmonitor-ran`)
+  t.after(() => rm(marker, { force: true }))
+  const hook = `${root}-fsmonitor.sh`
+  t.after(() => rm(hook, { force: true }))
+  await writeFile(hook, `#!/bin/sh\necho ran >> '${marker}'\nprintf 'token\\0/\\0'\n`)
+  await chmod(hook, 0o755)
+  git(root, 'config', 'core.fsmonitor', hook)
+  // The hook works: plain git runs it.
+  git(root, 'ls-files', '--error-unmatch', '--', 'a.py')
+  await access(marker)
+  await rm(marker)
+  assert.equal((await readFileBase(root, 'b.py')).status, 'untracked')
+  assert.equal((await readFileBase(root, 'a.py')).status, 'tracked')
+  await assert.rejects(access(marker), { code: 'ENOENT' })
+})
+
+test('a folder git refuses for its owner (safe.directory) says how to fix it', async (t) => {
+  const root = await folder(t)
+  await commitFile(root, 'a.py', 'x = 1\n')
+  const refused = async () => ({
+    code: 128,
+    stdout: Buffer.alloc(0),
+    stderr: "fatal: detected dubious ownership in repository at '/x'\n"
+  })
+  const base = await readFileBase(root, 'a.py', { run: refused })
+  assert.equal(base.status, 'unavailable')
+  assert.match(base.reason, /safe\.directory/)
 })

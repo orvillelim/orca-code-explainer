@@ -16,6 +16,7 @@ import { fileHasText, locateFile, projectFile, readProjectText } from './project
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
 import { contextKey } from '../src/focus-key.mjs'
+import { fingerprintText } from '../src/text-fingerprint.mjs'
 
 const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
 /** The sidebar tab that shows the conversation. */
@@ -511,14 +512,18 @@ export default function activate(orca, options = {}) {
     return { workspaceId: candidates[0]?.id ?? null, relativePath: null, alsoMatches: [] }
   })
 
-  /** The HEAD each workspace's files were last compared with, to tell editors after a commit. */
+  /**
+   * The HEAD each repository was last compared with, by workspace and nested repository (a
+   * submodule has its own), to tell editors after a commit.
+   */
   const heads = new Map()
-  /** Posts `headMoved` when `head` differs from the last one seen for `workspaceId`. */
-  function noteHead(workspaceId, head) {
-    const before = heads.get(workspaceId)
-    heads.set(workspaceId, head)
-    if (before !== undefined && before !== head) {
-      orca.panels.post('headMoved', { workspaceId })
+  /** Posts `headMoved` when the base's HEAD differs from the last one seen for its repository. */
+  function noteHead(workspaceId, base) {
+    const key = `${workspaceId}\0${base.repository ?? ''}`
+    const before = heads.get(key)
+    heads.set(key, base.head)
+    if (before !== undefined && before !== base.head) {
+      orca.panels.post('headMoved', { workspaceId, head: base.head })
     }
   }
 
@@ -544,7 +549,7 @@ export default function activate(orca, options = {}) {
     try {
       const base = await readFileBase(row.path, input.relativePath)
       if (base.status !== 'not-git' && base.status !== 'unavailable') {
-        noteHead(workspaceId, base.head)
+        noteHead(workspaceId, base)
       }
       return base
     } catch (error) {
@@ -555,30 +560,40 @@ export default function activate(orca, options = {}) {
     }
   })
 
-  /** `selection.change`, checked: the blocks the selection touches, in buffer and HEAD lines. */
+  /**
+   * `selection.change`, checked: the blocks the selection touches, in buffer and HEAD lines (a
+   * side with lines starts at line 1 or later), how many more were left out, and the hash of the
+   * committed text they were diffed against.
+   */
   function checkChange(selection) {
-    const blocks = selection.change?.blocks
-    const line = (value) => Number.isSafeInteger(value) && value >= 0
+    const { blocks, omitted = 0, baseHash } = selection.change ?? {}
+    const count = (value) => Number.isSafeInteger(value) && value >= 0
+    const side = (start, lines) => count(start) && count(lines) && (lines === 0 || start >= 1)
     if (
       !Array.isArray(blocks) ||
       blocks.length === 0 ||
       blocks.length > MAX_CHANGE_BLOCKS ||
+      !count(omitted) ||
+      typeof baseHash !== 'string' ||
       !blocks.every(
         (block) =>
-          line(block?.oldStart) &&
-          line(block.oldLines) &&
-          line(block.newStart) &&
-          line(block.newLines) &&
+          side(block?.oldStart, block?.oldLines) &&
+          side(block.newStart, block.newLines) &&
           block.oldLines + block.newLines > 0 &&
-          typeof block.newText === 'string'
+          typeof block.newText === 'string' &&
+          (block.trimmed === undefined || typeof block.trimmed === 'boolean')
       )
     ) {
       throw hostError('invalid_params', 'A change needs between 1 and 50 valid blocks.')
     }
-    return { blocks }
+    return { blocks, omitted, baseHash }
   }
 
-  /** Each block with its old lines, read from HEAD by the worker itself (renames included). */
+  /**
+   * Each block with its old lines, read from HEAD by the worker itself (renames included); null
+   * when the committed text is not the one the editor diffed (a commit since the marks were drawn):
+   * its line numbers would point at the wrong old lines.
+   */
   async function changeBlocks(root, workspaceId, selection, change) {
     let base = { status: 'untracked', text: '', head: null }
     if (selection.relativePath) {
@@ -591,10 +606,14 @@ export default function activate(orca, options = {}) {
     if (base.status === 'not-git' || base.status === 'unavailable') {
       throw hostError('unavailable', `Could not read the last commit's version: ${base.reason}`)
     }
-    noteHead(workspaceId, base.head)
+    noteHead(workspaceId, base)
+    if (fingerprintText(base.text).hash !== change.baseHash) {
+      return null
+    }
     return {
       status: base.status,
       basePath: base.status === 'renamed' ? base.basePath : undefined,
+      omitted: change.omitted,
       blocks: withOldLines(base.text, change.blocks)
     }
   }
@@ -620,8 +639,13 @@ export default function activate(orca, options = {}) {
     const { workspaceId } = selection
     const root = await requireWorkspaceRoot(workspaceId, selection.relativePath)
     const change = selection.change === undefined ? null : checkChange(selection)
+    const blocks = change ? await changeBlocks(root, workspaceId, selection, change) : null
+    if (change && blocks === null) {
+      // Not an error: the editor reads the committed text again and redraws its marks.
+      return { started: false, stale: true }
+    }
     const request = change
-      ? formatChangeRequest(selection, await changeBlocks(root, workspaceId, selection, change), mode)
+      ? formatChangeRequest(selection, blocks, mode)
       : formatExplanationRequest(selection, mode)
     const current = await conversation(workspaceId)
     const turnId = randomUUID()

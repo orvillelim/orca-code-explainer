@@ -2,8 +2,11 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { EXPLAIN_MODES } from '../src/explain-modes.mjs'
+import { splitLines } from '../src/shared/line-diff.mjs'
 
 const INSTRUCTIONS_MAX_CHARS = 128_000
+/** How much old and new text one change request carries, over all its blocks. */
+const CHANGE_TEXT_MAX = 48 * 1024
 const IMPORT_DEPTH_MAX = 8
 
 /**
@@ -21,6 +24,97 @@ export function formatExplanationRequest(selection, mode) {
     selection.relativePath
       ? `Selected code: ${selection.relativePath}, ${lines}.`
       : `Selected code: ${lines} of an editor file whose path is unknown (new or unsaved); search the project if you need its context.`,
+    selection.trimmed
+      ? 'The selection was cut to fit; ask for the rest with read_project_file.'
+      : '',
+    `Exact selection (${selection.languageId}):\n${selection.text}`,
+    `Surrounding editor snapshot, from line ${selection.surroundingStartLine}:\n${selection.surrounding}`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/**
+ * Each block with its old lines cut from `baseText` (the committed text), and its new text, both
+ * within a shared budget; `trimmed` marks a block cut to fit.
+ * @param {string} baseText
+ * @param {{ oldStart: number, oldLines: number, newStart: number, newLines: number, newText: string }[]} blocks
+ */
+export function withOldLines(baseText, blocks) {
+  const oldLines = splitLines(baseText)
+  let oldBudget = CHANGE_TEXT_MAX
+  let newBudget = CHANGE_TEXT_MAX
+  return blocks.map((block) => {
+    const full = oldLines.slice(Math.max(0, block.oldStart - 1), block.oldStart - 1 + block.oldLines).join('\n')
+    const oldText = full.slice(0, oldBudget)
+    const newText = block.newText.slice(0, newBudget)
+    oldBudget -= oldText.length
+    newBudget -= newText.length
+    return {
+      oldStart: block.oldStart,
+      oldLines: block.oldLines,
+      newStart: block.newStart,
+      newLines: block.newLines,
+      oldText,
+      newText,
+      trimmed: oldText.length < full.length || newText.length < block.newText.length
+    }
+  })
+}
+
+/** `lines 3–5` or `line 3`, for a 1-based start and a count. */
+function lineSpan(start, count) {
+  return count <= 1 ? `line ${start}` : `lines ${start}–${start + count - 1}`
+}
+
+/** One changed block in words: where it is now and where it was at the last commit. */
+function describeBlock(block, index, total) {
+  const name = total > 1 ? `Change ${index + 1} of ${total}` : 'The change'
+  if (block.newLines === 0) {
+    const where = block.newStart === 0 ? 'before line 1' : `after line ${block.newStart}`
+    return `${name}: ${lineSpan(block.oldStart, block.oldLines)} of the last commit were removed; they stood ${where} of the current file.`
+  }
+  if (block.oldLines === 0) {
+    return `${name}: ${lineSpan(block.newStart, block.newLines)} are new since the last commit.`
+  }
+  return `${name}: ${lineSpan(block.newStart, block.newLines)} now; ${lineSpan(block.oldStart, block.oldLines)} at the last commit.`
+}
+
+/**
+ * The request for a menu action "as a change": the mode's change instructions, where the change
+ * is, each block's old lines (read from HEAD by the worker) and new lines, then the selection and
+ * its surroundings as in `formatExplanationRequest`.
+ * @param {import('../src/protocol').ExplainSelection} selection
+ * @param {{ status: string, basePath?: string, blocks: { oldStart: number, oldLines: number, newStart: number, newLines: number, oldText: string, newText: string, trimmed: boolean }[] }} change
+ * @param {import('../src/explain-modes.mjs').ExplainMode} mode
+ */
+export function formatChangeRequest(selection, change, mode) {
+  const lines =
+    selection.startLine === selection.endLine
+      ? `line ${selection.startLine}`
+      : `lines ${selection.startLine}–${selection.endLine}`
+  const path = selection.relativePath ?? 'an editor file whose path is unknown'
+  const origin =
+    change.status === 'renamed' && change.basePath
+      ? ` The file was renamed from ${change.basePath} (staged), so "before" is that file at the last commit.`
+      : change.status === 'untracked' || change.status === 'added' || change.status === 'no-commits'
+        ? ' The file is new since the last commit, so every line is added.'
+        : ''
+  const fence = (text) => '```' + selection.languageId + '\n' + text + '\n```'
+  const blocks = change.blocks.map((block, index) =>
+    [
+      describeBlock(block, index, change.blocks.length),
+      block.oldLines > 0 ? `Before (last commit):\n${fence(block.oldText)}` : '',
+      block.newLines > 0 ? `After (now):\n${fence(block.newText)}` : '',
+      block.trimmed ? 'This block was cut to fit; read the rest with read_project_file.' : ''
+    ]
+      .filter(Boolean)
+      .join('\n')
+  )
+  return [
+    EXPLAIN_MODES[mode].changePrompt,
+    `Changed code: ${path}, ${lines}, compared with the last commit (HEAD).${origin} Line numbers "now" are the file as it is in the editor, unsaved edits included.`,
+    ...blocks,
     selection.trimmed
       ? 'The selection was cut to fit; ask for the rest with read_project_file.'
       : '',

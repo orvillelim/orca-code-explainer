@@ -7,7 +7,7 @@ a quick <b>overview</b>, a piece-by-piece <b>breakdown</b>, a <b>call hierarchy<
 
 ![Code Explainer](media/cover.png)
 
-Code Explainer is a plugin for [Orca](https://github.com/stablyai/orca). It adds a code editor with a selection menu. Highlight code and pick one of four actions. The answer appears in a pane beside your code, written by the agent you already use (Claude Code or Codex). The agent can read the rest of your project to give context, but it can't change anything.
+Code Explainer is a plugin for [Orca](https://github.com/stablyai/orca). It adds a code editor with a selection menu. Highlight code and pick one of four actions. The answer appears in the **Code Explainer tab** in Orca's right sidebar, written by the agent you already use (Claude Code or Codex), and your code keeps the editor's full width. The agent can read the rest of your project to give context, but it can't change anything.
 
 ## The four actions
 
@@ -90,7 +90,17 @@ A flowchart of the selected code that you step through like a debugger, without 
 | **Best for** | Unfamiliar code, a quick orientation | Dense expressions, unfamiliar syntax, close reading | Tracing callers and dependencies, refactoring | Loops, branches, early returns, state machines |
 | **Shortcut** | `⌘⇧E` | `⌘⌥B` | `⌘⌥H` | `⌘⌥I` |
 
-After any answer you can ask a follow-up, click a suggested question, stop the agent, or start a new conversation. Each workspace keeps its own conversation. To switch between Claude Code and Codex, pick one at the top of the pane: the two can't continue each other's conversations, so switching starts a new one.
+After any answer you can ask a follow-up, click a suggested question, stop the agent, or start a new conversation. Each workspace keeps its own conversation. To switch between Claude Code and Codex, pick one at the top of the Code Explainer tab: the two can't continue each other's conversations, so switching starts a new one.
+
+## The Code Explainer tab
+
+Answers live in their own tab in Orca's right sidebar, with the lightbulb icon, in the same row as Explorer, Agents, Source Control and Checks. Orca puts plugin tabs after its own, so it sits at the end of the row.
+
+- Picking an action in the editor switches the sidebar to the tab (opening the sidebar if it is closed) and the answer streams there. Orca's window isn't brought forward and keeps its focus.
+- The tab shows the focused workspace's conversation and follows you when you switch workspaces. You can open it any time from the sidebar, or with **Code Explainer: Show the Code Explainer tab** in the command palette.
+- It keeps running while you look at another tab, so a long answer keeps streaming and keeps its scroll position.
+- In an Interactive answer, stepping through the flowchart highlights the step's lines in the Code Explainer editor that shows that file.
+- If Orca can't switch to the tab (for example, its CLI is missing), the editor says *Answer is in the Code Explainer tab in the right sidebar*, with a **Show tab** button, and the tab notes why it didn't open by itself.
 
 ## Install
 
@@ -114,7 +124,7 @@ npm run reinstall    # builds, shows its access, installs once you answer y
 
 Run `npm run reinstall` again after each change; it replaces the installed copy. Don't use `orca plugin install .` in this folder: Orca refuses the symlinks that `npm install` puts in `node_modules`, so the script installs a clean copy of the plugin's files instead.
 
-You need Orca 1.4.256 or newer, and the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) CLI installed and signed in.
+You need Orca 1.4.291 or newer, and the [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) CLI installed and signed in.
 
 In Settings → Plugins → Code Explainer you choose:
 
@@ -127,16 +137,16 @@ In Settings → Plugins → Code Explainer you choose:
 - These open in Code Explainer by default: `.py`, `.go`, `.rs`, `.java`, `.c`, `.rb` and other code files, plus Godot files (`.gd`, `.gdshader`, `.tscn`, `.tres`). Godot files use the same grammars as Orca's Godot plugin.
 - For the types Orca opens itself (`.ts`, `.js`, `.json`, `.md`, `.yaml`, …), click **Code Explainer** beside **Source** at the top of the editor tab. Orca doesn't let plugins take those over.
 - Code Explainer is for reading and explaining code. It highlights every language and you can edit and save, but it has no smart completions, hover or go to definition. Switch to **Source** for those.
-- The editor opens first. Saved answers load when you click **Conversation (n)** in the bottom right, or run an explanation action. Previously opened files remember their syntax language so highlighting can start before the file lookup finishes.
+- The editor opens first and keeps its full width; answers are in the Code Explainer tab. Previously opened files remember their syntax language so highlighting can start before the file lookup finishes.
 - To go back to Orca's editor everywhere, turn the plugin off in Settings → Plugins.
 
 ## Zoom
 
-The editor and the pane zoom separately.
+The editor and the Code Explainer tab zoom separately.
 
-- **⌘⌥= / ⌘⌥- / ⌘⌥0** zoom whichever side has focus.
-- **⌘ + scroll** (or pinch) zooms the side under the pointer.
-- **− 100% +** in the pane zooms the pane.
+- **⌘⌥= / ⌘⌥- / ⌘⌥0** zoom the editor or the tab, whichever has focus.
+- **⌘ + scroll** (or pinch) zooms the one under the pointer.
+- **− 100% +** in the tab zooms the tab.
 
 Plain ⌘= / ⌘- don't reach plugins on Orca 1.4.256. Newer Orca versions pass their editor zoom to the plugin automatically.
 
@@ -150,6 +160,7 @@ Local workspaces only: projects on SSH hosts aren't supported yet.
 
 ### What runs
 
+- **Orca's own CLI**, `orca` (the copy inside `/Applications/Orca.app` first, then your `PATH`), only to show the Code Explainer tab. No plugin API can pick which sidebar tab Orca shows, so the plugin runs `orca plugin list --json` once to find its own key, then `orca plugin open <key> --panel explain --json` when you pick an action or press **Show tab**. It changes only which tab the sidebar shows: it never brings Orca's window forward or takes focus. Orca's approval screen doesn't list this, because it isn't a host API.
 - **Your agent's CLI**, `claude` or `codex`, from your `PATH` (or `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). It starts for each question, signs in with your own login, and exits when the answer is done.
   - Its own file, shell and web tools are off. Its only tools are the plugin's three read-only ones: list, read and search project files.
   - It runs in an empty folder (`~/Library/Caches/orca-code-explainer/agents/…` on macOS), not in your project. It doesn't load your CLI settings, hooks or other MCP servers; your sign-in still works. That's also why it uses the model and effort from the plugin's settings, not the ones set in your CLI.
@@ -181,29 +192,35 @@ Nothing is written to your project.
 ### What it never does
 
 - Change your projects: neither the plugin nor the agent edits, creates or deletes files in them.
-- Run anything besides your agent's CLI, and the agent itself can't run commands.
+- Run anything besides your agent's CLI and Orca's own CLI (only to show the tab), and the agent itself can't run commands.
 - Let the agent read outside the project folder (symlinks included), binary files, files over 1 MB, or files named like secrets.
 
 ## How it works
 
 ```
-Orca editor tab ──text──► editor frame (Monaco, menu, pane)  ──request──►  worker (Node)
-                                     ▲                                        │ spawns, tools off
-                                     └──── streamed answer ◄── claude / codex ┘
-                                                                   │ MCP (loopback, per-run token)
-                                                                   ▼
-                                                    read-only project reader
+Orca editor tab ──text──► editor frame (Monaco, menu) ──explain──►  worker (Node) ──► orca plugin open
+                                ▲                                     │     (shows the tab)
+                                └── step lines ◄──┐                   │ spawns, tools off
+                                                  │                   ▼
+Code Explainer tab (right sidebar) ◄── streamed answer ◄── claude / codex
+  conversation, follow-ups, walkthrough ──────────┘                   │ MCP (loopback, per-run token)
+                                                                      ▼
+                                                       read-only project reader
 ```
 
 - **`src/editor/`:** the editor frame.
-  - `main.ts` keeps Monaco in sync with Orca's document.
-  - `selection-action.ts` is the menu.
+  - `main.ts` keeps Monaco in sync with Orca's document, sends explanations and highlights a walkthrough step's lines.
+  - `selection-action.ts` is the menu; `editor-notice.ts` the note shown when the tab can't open by itself.
+  - `editor-zoom.ts` handles the editor's zoom.
+- **`src/panel/`:** the Code Explainer tab.
+  - `main.ts` follows the focused workspace and draws its conversation.
   - `explain-pane.ts` and `answer-markdown.ts` render the conversation.
   - `walkthrough.ts` and `mermaid-runtime.ts` draw the interactive flowchart.
-  - `editor-zoom.ts` handles zoom.
+- **`src/shared/`:** Monaco setup, Godot grammars, zoom and colors used by both.
 - **`src/explain-modes.mjs`:** the instructions for each of the four actions, in one place.
 - **`worker/`:**
   - `main.mjs` handles conversations and finds the file by its content, since Orca doesn't give plugins the path.
+  - `orca-cli.mjs` runs Orca's CLI to show the tab.
   - `agent-cli.mjs` starts the CLIs with their tools turned off.
   - `workspace-mcp.mjs` and `project-reader.mjs` are the read-only file access.
   - `project-context.mjs` loads `CLAUDE.md` / `AGENTS.md`.
@@ -216,7 +233,7 @@ npm install
 npm run build        # bundles dist/ (npm run watch for unminified rebuilds)
 npm run types        # writes Orca's plugin typings into .orca/
 npm run typecheck
-npm test             # file lookup, caching and workspace selection checks
+npm test             # file lookup, the tab's worker requests, and the Orca CLI helper (with a fake orca)
 orca plugin dev load .   # loads this folder into Orca; rebuilds apply on their own
 npm run reinstall    # builds and installs this folder as the copy Orca runs
 ```

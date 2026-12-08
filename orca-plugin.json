@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "code-explainer",
   "name": "Code Explainer",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Highlight code and Claude Code or Codex explains it: a quick overview, a piece-by-piece breakdown, a call hierarchy, or an interactive flowchart you step through. Reads your project read-only.",
   "author": {
     "name": "orvillelim",
@@ -114,7 +114,7 @@
       {
         "key": "provider",
         "title": "Agent",
-        "description": "Who explains the code in a new conversation. To switch an existing one, pick the agent at the top of the pane; that starts a new conversation with it.",
+        "description": "Who explains the code in a new conversation. To switch an existing one, pick the agent at the top of the Code Explainer tab; that starts a new conversation with it.",
         "type": "string",
         "enum": [
           "claude",

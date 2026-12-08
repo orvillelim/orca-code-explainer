@@ -1,6 +1,6 @@
 // Runs Orca's own CLI from the worker with fixed argument lists, only to show the Code Explainer
 // tab: no host API lets a plugin pick which right-sidebar tab Orca shows.
-// Adapted from Orville's Goal panel (`goal-panel/src/cli.ts`), whose pattern (a fixed app path
+// Adapted from the Goal panel plugin by orvillelim (`goal-panel/src/cli.ts`), whose pattern (a fixed app path
 // tried before PATH, execFile with a timeout, keeping the JSON a refused command still prints)
 // follows the MIT-licensed Regia plugin by cryptosecco; see NOTICE.md.
 import { execFile } from 'node:child_process'

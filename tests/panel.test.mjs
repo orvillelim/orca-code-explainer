@@ -6,6 +6,7 @@ import test from 'node:test'
 import activate, { deactivate } from '../worker/main.mjs'
 import { contextKey } from '../src/focus-key.mjs'
 import {
+  SOURCE_FIRST_HINT,
   createFocusTracker,
   placeholderFor,
   revealFailureIsStale,
@@ -204,6 +205,9 @@ test('the tab names each state it can be in', () => {
   assert.match(placeholderFor({ kind: 'no-workspace' }), /Open a workspace/)
   assert.match(placeholderFor({ kind: 'not-a-project' }), /project workspaces on this computer/)
   assert.match(placeholderFor({ kind: 'error', message: 'boom' }), /Could not load the conversation: boom/)
+  // The empty conversation also says why a .ts or .md file can show no Explain menu.
+  assert.match(SOURCE_FIRST_HINT, /\.ts, \.js, \.json, \.md/)
+  assert.match(SOURCE_FIRST_HINT, /Pick Code Explainer beside Source/)
 })
 
 test('the tab title is the workspace, with its branch when it differs', () => {

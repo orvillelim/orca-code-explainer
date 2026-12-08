@@ -96,6 +96,9 @@
 .muted {
   color: var(--muted);
 }
+.pane-hint {
+  font-size: 0.92em;
+}
 .turn {
   margin: 0 0 14px;
 }

@@ -1,5 +1,6 @@
 import { answerBody, type AnswerContext } from './answer-markdown'
 import { SUGGESTIONS, type ConversationSnapshot, type Provider, type Turn } from '../protocol'
+import { SOURCE_FIRST_HINT } from './panel-view'
 
 export type ExplainPaneActions = {
   /** `shown` is what the transcript shows for a long prompt, such as a suggestion's label. */
@@ -197,7 +198,10 @@ export function createExplainPane(root: HTMLElement, actions: ExplainPaneActions
         })
       )
       if (snapshot.turns.length === 0) {
-        transcript.append(element('p', 'pane-empty', EMPTY_CONVERSATION))
+        transcript.append(
+          element('p', 'pane-empty', EMPTY_CONVERSATION),
+          element('p', 'pane-empty pane-hint', SOURCE_FIRST_HINT)
+        )
       }
       const asked = [...snapshot.turns].reverse().find((turn) => turn.selection)?.selection
       fileLabel.textContent = asked

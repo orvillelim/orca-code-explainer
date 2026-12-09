@@ -1,6 +1,6 @@
 import { answerBody, type AnswerContext } from './answer-markdown'
 import { SUGGESTIONS, type ConversationSnapshot, type Provider, type Turn } from '../protocol'
-import { SOURCE_FIRST_HINT } from './panel-view'
+import { SOURCE_FIRST_HINT, selectionLabel } from './panel-view'
 
 export type ExplainPaneActions = {
   /** `shown` is what the transcript shows for a long prompt, such as a suggestion's label. */
@@ -28,14 +28,7 @@ function turnNode(turn: Turn, context: AnswerContext): HTMLElement {
   const node = element('article', `turn turn-${turn.role} turn-${turn.status}`)
   if (turn.role === 'user') {
     if (turn.selection) {
-      const { relativePath, startLine, endLine } = turn.selection
-      node.append(
-        element(
-          'div',
-          'turn-source',
-          `${relativePath}:${startLine}${endLine === startLine ? '' : `–${endLine}`}`
-        )
-      )
+      node.append(element('div', 'turn-source', selectionLabel(turn.selection)))
     }
     node.append(element('div', 'turn-text', turn.text))
     return node
@@ -204,9 +197,7 @@ export function createExplainPane(root: HTMLElement, actions: ExplainPaneActions
         )
       }
       const asked = [...snapshot.turns].reverse().find((turn) => turn.selection)?.selection
-      fileLabel.textContent = asked
-        ? `${asked.relativePath}:${asked.startLine}${asked.endLine === asked.startLine ? '' : `–${asked.endLine}`}`
-        : ''
+      fileLabel.textContent = asked ? selectionLabel(asked) : ''
       fileLabel.title = fileLabel.textContent
       followSize.disconnect()
       followSize.observe(transcript)

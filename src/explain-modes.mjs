@@ -103,12 +103,48 @@ Rules:
 - Pick small, concrete example values and keep them consistent across steps. Read related code with the project tools when needed; do not invent behaviour.
 - The JSON must parse: escape quotes and newlines inside strings.`
 
-/** @type {Record<'overview' | 'breakdown' | 'callTree' | 'interactive', { label: string; prompt: string }>} */
+// "As a change": the selection touches lines changed since the last commit, and the request
+// carries their old and new text. Each mode keeps its format and turns to the change.
+const CHANGE_OVERVIEW_PROMPT = `Explain the change to the selected code since the last commit: what the code did before, what it does now, and why that matters. Stay high level: no line-by-line walkthrough, and no more than about 200 words before "Ask next". Use this format:
+
+**In short:** one or two sentences on what changed and the effect.
+
+### Before
+What the old lines did, in one to three bullets. For removed code, say what it was for.
+
+### Now
+What the new lines do, in one to three bullets. For added code, say what it adds.
+
+### Why it matters
+The effect on behaviour, callers, data or edge cases, in two or three bullets, citing paths. Read callers and related code with the project tools; mark anything you could not confirm with (?).
+
+### Ask next
+Three short questions a reviewer would ask about this change.`
+
+const CHANGE_BREAKDOWN_NOTE = `This is a change since the last commit. Break down the new code (the lines as they are now) in the usual format; in the diagram's notes and in the steps, mark each piece that is new or changed with (new) or (changed) and say in a few words what it replaced. Removed code has no rows of its own: name what was removed, and what that affects, in "Putting it together".`
+
+const CHANGE_CALL_TREE_NOTE = `This is a change since the last commit. Draw the call tree around the changed code as it is now, mark each changed or new function with (changed) or (new), and use the explanation after the tree to say which callers are affected by the change and how they see the difference. For removed code, show who used to reach it.`
+
+const CHANGE_INTERACTIVE_NOTE = `This is a change since the last commit. Step through the new behaviour (the code as it is now, with its current line numbers). Where a step runs changed or new lines, start its note with "Changed:" or "New:" and say what the old code did at that point. Use a state for the case the change is about, and one that shows the old behaviour when that helps the contrast.`
+
+/** @type {Record<'overview' | 'breakdown' | 'callTree' | 'interactive', { label: string; prompt: string; changePrompt: string }>} */
 export const EXPLAIN_MODES = {
-  overview: { label: 'Explain', prompt: OVERVIEW_PROMPT },
-  breakdown: { label: 'Break it down', prompt: BREAKDOWN_PROMPT },
-  callTree: { label: 'Call hierarchy', prompt: CALL_TREE_PROMPT },
-  interactive: { label: 'Interactive', prompt: INTERACTIVE_PROMPT }
+  overview: { label: 'Explain', prompt: OVERVIEW_PROMPT, changePrompt: CHANGE_OVERVIEW_PROMPT },
+  breakdown: {
+    label: 'Break it down',
+    prompt: BREAKDOWN_PROMPT,
+    changePrompt: `${BREAKDOWN_PROMPT}\n\n${CHANGE_BREAKDOWN_NOTE}`
+  },
+  callTree: {
+    label: 'Call hierarchy',
+    prompt: CALL_TREE_PROMPT,
+    changePrompt: `${CALL_TREE_PROMPT}\n\n${CHANGE_CALL_TREE_NOTE}`
+  },
+  interactive: {
+    label: 'Interactive',
+    prompt: INTERACTIVE_PROMPT,
+    changePrompt: `${INTERACTIVE_PROMPT}\n\n${CHANGE_INTERACTIVE_NOTE}`
+  }
 }
 
 export function isExplainMode(value) {

@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import activate, { deactivate } from '../worker/main.mjs'
 import { fileHasText, locateFile } from '../worker/project-reader.mjs'
+import { repositoryFiles } from '../worker/git-base.mjs'
+import { execFileSync } from 'node:child_process'
 import { fingerprintText } from '../src/text-fingerprint.mjs'
 
 const text = 'extends Node\n\nfunc ready():\n    print("hello")\n'
@@ -132,4 +134,72 @@ test('lookup normalizes BOM and CRLF and respects cancellation', async (t) => {
   assert.equal(await fileHasText(root, 'current.gd', fingerprint), true)
   assert.deepEqual(await locateFile(root, fingerprint), ['current.gd'])
   assert.deepEqual(await locateFile(root, fingerprint, AbortSignal.abort()), [])
+})
+
+const git = (cwd, ...args) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' }).toString()
+
+/** A repository with a committed, then edited `src/app.gd`, an untracked file and ignored output. */
+async function repository(t) {
+  const root = await mkdtemp(join(tmpdir(), 'code-explainer-locate-git-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  git(root, 'init', '-q', '-b', 'main')
+  await mkdir(join(root, 'src'))
+  await mkdir(join(root, 'Pods'))
+  await writeFile(join(root, '.gitignore'), 'Pods/\n')
+  await writeFile(join(root, 'src/app.gd'), 'extends Node\n')
+  await writeFile(join(root, 'src/old.gd'), 'pass\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'one')
+  await writeFile(join(root, 'src/app.gd'), text)
+  await writeFile(join(root, 'src/new.gd'), 'func f():\n    pass\n')
+  await writeFile(join(root, 'Pods/generated.gd'), 'ignored\n')
+  return root
+}
+
+test('git lists a project\'s files changed and untracked first, without ignored output', async (t) => {
+  const root = await repository(t)
+  const files = await repositoryFiles(root)
+  assert.deepEqual(files.slice(0, 2).sort(), ['src/app.gd', 'src/new.gd'])
+  assert.deepEqual([...files].sort(), ['.gitignore', 'src/app.gd', 'src/new.gd', 'src/old.gd'])
+  const plain = await mkdtemp(join(tmpdir(), 'code-explainer-plain-'))
+  t.after(() => rm(plain, { recursive: true, force: true }))
+  assert.equal(await repositoryFiles(plain), null)
+})
+
+test('a changed file past the walk\'s file limit is still found, from git\'s list (Recon: 39,016 files)', async (t) => {
+  const root = await repository(t)
+  // walkLimit 0 stands for a project whose ignored folders use up the walk before src/ is reached.
+  assert.deepEqual(await locateFile(root, fingerprint, undefined, new Set(['.gd']), { walkLimit: 0 }), [])
+  assert.deepEqual(
+    await locateFile(root, fingerprint, undefined, new Set(['.gd']), { listFiles: repositoryFiles, walkLimit: 0 }),
+    ['src/app.gd']
+  )
+  // A file git ignores is still found by the walk.
+  const ignoredText = 'ignored\n'
+  const ignored = { ...fingerprintText(ignoredText), lines: 2 }
+  assert.deepEqual(await locateFile(root, ignored, undefined, new Set(['.gd']), { listFiles: repositoryFiles }), ['Pods/generated.gd'])
+})
+
+test('locate logs the file it found, or that it found none', async (t) => {
+  const root = await repository(t)
+  const logs = []
+  const handlers = new Map()
+  t.after(() => deactivate())
+  activate({
+    events: { on: () => undefined },
+    storage: { get: async () => null, set: async () => undefined },
+    panels: { handle: (name, handler) => handlers.set(name, handler) },
+    host: { call: async (method) => {
+      if (method === 'workspace.list') return { workspaces: [{ id: 'w1', name: 'game', branch: 'main', path: root, hostId: 'local' }] }
+      if (method === 'workspace.readContext') return { displayName: 'game', branch: 'main' }
+      throw new Error(`Unexpected host call: ${method}`)
+    } },
+    log: (line) => logs.push(line)
+  })
+  assert.deepEqual(await handlers.get('locate')({ fingerprint }), { workspaceId: 'w1', relativePath: 'src/app.gd', alsoMatches: [] })
+  const missing = { ...fingerprintText('nowhere\n'), lines: 2 }
+  assert.equal((await handlers.get('locate')({ fingerprint: missing })).relativePath, null)
+  assert.match(logs[0], /^locate: src\/app\.gd in w1 \(\d+ ms\)$/)
+  assert.match(logs[1], /^locate: not found \(1 workspaces, \d+ ms\)$/)
 })

@@ -75,3 +75,15 @@ export function revealFailureIsStale(
   const lastQuestion = [...turns].reverse().find((turn) => turn.role === 'user')
   return lastQuestion !== undefined && lastQuestion.id !== failure.turnId
 }
+
+/** Where a question's code is: `path:12–20`, with ` (change)` when it was explained as a change. */
+export function selectionLabel(selection: {
+  relativePath: string
+  startLine: number
+  endLine: number
+  change?: boolean
+}): string {
+  const { relativePath, startLine, endLine } = selection
+  const lines = endLine === startLine ? `${startLine}` : `${startLine}–${endLine}`
+  return `${relativePath}:${lines}${selection.change ? ' (change)' : ''}`
+}

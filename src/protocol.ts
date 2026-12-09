@@ -34,6 +34,61 @@ export type ExplainSelection = {
   surroundingStartLine: number
   /** The selection was cut to fit the request size. */
   trimmed: boolean
+  /** "As a change": the changed blocks the selection touches; the worker reads their old lines. */
+  change?: ExplainChange
+}
+
+/** A block changed since the last commit, as the editor's line diff found it (1-based lines). */
+export type ChangeBlockRequest = {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  /** The block's lines in the editor's buffer now. */
+  newText: string
+  /** `newText` was cut to fit the request size. */
+  trimmed?: boolean
+}
+
+/** The worker reads the old lines from HEAD itself, following a staged rename. */
+export type ExplainChange = {
+  /** The first blocks the selection touches (at most 50). */
+  blocks: ChangeBlockRequest[]
+  /** How many more blocks the selection touches, left out. */
+  omitted?: number
+  /**
+   * `fingerprintText(committed text).hash` of the text the blocks were diffed against. The worker
+   * reads the committed text again and refuses (`stale`) when it differs: a commit since then.
+   */
+  baseHash: string
+}
+
+/**
+ * How the file relates to the last commit. `tracked` and `renamed` have committed text; `added`,
+ * `untracked` and `no-commits` have none (every line is new); `ignored`, `not-git` and
+ * `unavailable` draw no marks and say why in `reason`.
+ */
+export type BaseStatus =
+  | 'tracked'
+  | 'renamed'
+  | 'added'
+  | 'untracked'
+  | 'no-commits'
+  | 'ignored'
+  | 'not-git'
+  | 'unavailable'
+
+/** The file's text at the last commit (HEAD). */
+export type FileBase = {
+  status: BaseStatus
+  text: string
+  /** The commit compared with; null without one. */
+  head: string | null
+  /** `renamed`: the old path, relative to the workspace. */
+  basePath?: string
+  /** A file of a submodule or nested repository: that repository's folder, relative to the workspace. */
+  repository?: string
+  reason?: string
 }
 
 export type TurnStatus = 'streaming' | 'done' | 'error' | 'cancelled'
@@ -43,8 +98,8 @@ export type Turn = {
   role: 'user' | 'assistant'
   text: string
   status: TurnStatus
-  /** User turns that came from a selection. */
-  selection?: { relativePath: string; startLine: number; endLine: number }
+  /** User turns that came from a selection; `change` when it was explained as a change. */
+  selection?: { relativePath: string; startLine: number; endLine: number; change?: boolean }
   /** User turns from the selection menu: which of its actions. */
   mode?: ExplainMode
   /** Assistant turns: project reads the agent made, as one-line summaries. */
@@ -87,11 +142,16 @@ declare module 'orca' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginRequests {
     locate: { input: { fingerprint: TextFingerprint }; output: LocatedFile }
+    /** The file's committed text, for the change marks. Refuses secrets, binary and large files. */
+    fileBase: { input: { workspaceId: string; relativePath: string }; output: FileBase }
     explain: {
       /** `requestId` comes back in `revealFailed`, so only the editor that asked shows it. */
       input: { selection: ExplainSelection; mode?: ExplainMode; requestId?: string }
-      /** Answers once the turn starts; the worker then shows the tab without holding this up. */
-      output: { started: true }
+      /**
+       * Answers once the turn starts; the worker then shows the tab without holding this up.
+       * `stale`: the change's committed text moved since the marks were drawn; nothing started.
+       */
+      output: { started: true } | { started: false; stale: true }
     }
     ask: {
       /** `shown` replaces a long prompt in the transcript. */
@@ -116,6 +176,8 @@ declare module 'orca' {
     stepLines: StepLines
     /** An explain went to this workspace's conversation: the tab shows it until the focus moves. */
     focusConversation: { workspaceId: string; name: string | null; branch: string | null }
+    /** HEAD moved in this workspace (a commit): editors read their file's committed text again. */
+    headMoved: { workspaceId: string; head: string | null }
     /** An explain could not switch the sidebar to the tab. `turnId`: the turn it started. */
     revealFailed: { workspaceId: string; message: string; turnId?: string; requestId?: string }
   }

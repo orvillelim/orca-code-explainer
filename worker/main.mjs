@@ -4,15 +4,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { agentDirectory, agentOptions, runAgentTurn } from './agent-cli.mjs'
 import {
+  formatChangeRequest,
   formatExplanationRequest,
   loadExplainerContext,
+  withOldLines,
   prepareExplainerPrompt
 } from './project-context.mjs'
+import { BaseRefused, readFileBase, repositoryFiles } from './git-base.mjs'
 import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
 import { contextKey } from '../src/focus-key.mjs'
+import { fingerprintText } from '../src/text-fingerprint.mjs'
 
 const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
 /** The sidebar tab that shows the conversation. */
@@ -57,7 +61,9 @@ async function firstMatch(workspaces, fingerprint) {
     return await new Promise((resolve) => {
       let pending = workspaces.length
       for (const workspace of workspaces) {
-        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS)
+        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS, {
+          listFiles: repositoryFiles
+        })
           .then((paths) => {
             if (paths.length > 0 && !controller.signal.aborted) {
               controller.abort()
@@ -84,6 +90,8 @@ const TURNS_KEPT = 30
 const TURN_TEXT_MAX = 48_000
 const TOOLS_KEPT = 40
 const PROVIDERS = new Set(['claude', 'codex'])
+/** A change explained at once: at most this many blocks. */
+const MAX_CHANGE_BLOCKS = 50
 
 /** Live agent runs and the MCP server, so `deactivate` can end them. */
 const live = { runs: new Set(), mcp: null }
@@ -289,7 +297,7 @@ export default function activate(orca, options = {}) {
       id: turnId ?? randomUUID(),
       role: 'user',
       text: selection
-        ? `${EXPLAIN_MODES[mode ?? 'overview'].label} · ${selection.relativePath ?? 'the selection'}`
+        ? `${EXPLAIN_MODES[mode ?? 'overview'].label} · ${selection.relativePath ?? 'the selection'}${selection.change ? ' (change)' : ''}`
         : (shown ?? text),
       status: 'done',
       tools: [],
@@ -298,7 +306,8 @@ export default function activate(orca, options = {}) {
             selection: {
               relativePath: selection.relativePath ?? 'unsaved file',
               startLine: selection.startLine,
-              endLine: selection.endLine
+              endLine: selection.endLine,
+              ...(selection.change ? { change: true } : {})
             },
             mode: mode ?? 'overview'
           }
@@ -450,6 +459,19 @@ export default function activate(orca, options = {}) {
     ) {
       throw hostError('invalid_params', 'A text fingerprint is required.')
     }
+    const started = Date.now()
+    const located = await locateText(fingerprint)
+    // One line per editor opened: which file it is, or that it was not found (no marks then).
+    orca.log(
+      located.relativePath
+        ? `locate: ${located.relativePath} in ${located.workspaceId} (${Date.now() - started} ms)`
+        : `locate: not found (${located.searched} workspaces, ${Date.now() - started} ms)`
+    )
+    return { workspaceId: located.workspaceId, relativePath: located.relativePath, alsoMatches: located.alsoMatches }
+  })
+
+  /** Where the text is: a remembered place, else a search, focused workspace first. */
+  async function locateText(fingerprint) {
     const workspaces = await localWorkspaces()
     const candidates = focusCandidates(
       workspaces,
@@ -481,7 +503,9 @@ export default function activate(orca, options = {}) {
           return found(focused, relativePath, [])
         }
       }
-      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS)
+      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS, {
+        listFiles: repositoryFiles
+      })
       if (paths.length > 0) {
         return found(focused, paths[0], paths.slice(1))
       }
@@ -502,8 +526,123 @@ export default function activate(orca, options = {}) {
     if (match) {
       return found(match.workspace, match.paths[0], match.paths.slice(1))
     }
-    return { workspaceId: candidates[0]?.id ?? null, relativePath: null, alsoMatches: [] }
+    return {
+      workspaceId: candidates[0]?.id ?? null,
+      relativePath: null,
+      alsoMatches: [],
+      searched: workspaces.length
+    }
+  }
+
+  /**
+   * The HEAD each repository was last compared with, by workspace and nested repository (a
+   * submodule has its own), to tell editors after a commit.
+   */
+  const heads = new Map()
+  /** Posts `headMoved` when the base's HEAD differs from the last one seen for its repository. */
+  function noteHead(workspaceId, base) {
+    const key = `${workspaceId}\0${base.repository ?? ''}`
+    const before = heads.get(key)
+    heads.set(key, base.head)
+    if (before !== undefined && before !== base.head) {
+      orca.panels.post('headMoved', { workspaceId, head: base.head })
+    }
+  }
+
+  // The file's text at the last commit, so the editor can mark the lines changed since then.
+  orca.panels.handle('fileBase', async (input) => {
+    const workspaceId = input?.workspaceId
+    if (typeof workspaceId !== 'string' || typeof input?.relativePath !== 'string') {
+      throw hostError('invalid_params', 'workspaceId and relativePath are required.')
+    }
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const row = workspaces.find((workspace) => workspace.id === workspaceId)
+    if (!row) {
+      throw hostError('unavailable', 'Orca does not list this workspace.')
+    }
+    if (row.hostId && row.hostId !== 'local') {
+      return {
+        status: 'unavailable',
+        text: '',
+        head: null,
+        reason: 'This file is on another host (SSH or WSL): change marks need a project on this computer.'
+      }
+    }
+    try {
+      const base = await readFileBase(row.path, input.relativePath)
+      if (base.status !== 'not-git' && base.status !== 'unavailable') {
+        noteHead(workspaceId, base)
+      }
+      orca.log(
+        `fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: ${base.status}${base.head ? ` at ${base.head.slice(0, 7)}` : ''}${base.reason ? ` (${base.reason})` : ''}`
+      )
+      return base
+    } catch (error) {
+      orca.log(`fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: refused (${error.message})`)
+      if (error instanceof BaseRefused) {
+        throw hostError('invalid_params', error.message)
+      }
+      throw error
+    }
   })
+
+  /**
+   * `selection.change`, checked: the blocks the selection touches, in buffer and HEAD lines (a
+   * side with lines starts at line 1 or later), how many more were left out, and the hash of the
+   * committed text they were diffed against.
+   */
+  function checkChange(selection) {
+    const { blocks, omitted = 0, baseHash } = selection.change ?? {}
+    const count = (value) => Number.isSafeInteger(value) && value >= 0
+    const side = (start, lines) => count(start) && count(lines) && (lines === 0 || start >= 1)
+    if (
+      !Array.isArray(blocks) ||
+      blocks.length === 0 ||
+      blocks.length > MAX_CHANGE_BLOCKS ||
+      !count(omitted) ||
+      typeof baseHash !== 'string' ||
+      !blocks.every(
+        (block) =>
+          side(block?.oldStart, block?.oldLines) &&
+          side(block.newStart, block.newLines) &&
+          block.oldLines + block.newLines > 0 &&
+          typeof block.newText === 'string' &&
+          (block.trimmed === undefined || typeof block.trimmed === 'boolean')
+      )
+    ) {
+      throw hostError('invalid_params', 'A change needs between 1 and 50 valid blocks.')
+    }
+    return { blocks, omitted, baseHash }
+  }
+
+  /**
+   * Each block with its old lines, read from HEAD by the worker itself (renames included); null
+   * when the committed text is not the one the editor diffed (a commit since the marks were drawn):
+   * its line numbers would point at the wrong old lines.
+   */
+  async function changeBlocks(root, workspaceId, selection, change) {
+    let base = { status: 'untracked', text: '', head: null }
+    if (selection.relativePath) {
+      try {
+        base = await readFileBase(root, selection.relativePath)
+      } catch (error) {
+        throw hostError('invalid_params', `Could not read the last commit's version: ${error.message}`)
+      }
+    }
+    if (base.status === 'not-git' || base.status === 'unavailable') {
+      throw hostError('unavailable', `Could not read the last commit's version: ${base.reason}`)
+    }
+    noteHead(workspaceId, base)
+    if (fingerprintText(base.text).hash !== change.baseHash) {
+      return null
+    }
+    return {
+      status: base.status,
+      basePath: base.status === 'renamed' ? base.basePath : undefined,
+      omitted: change.omitted,
+      blocks: withOldLines(base.text, change.blocks)
+    }
+  }
 
   /**
    * The conversation the last explain went to, and the focused workspace (as `contextKey`) when it
@@ -524,10 +663,23 @@ export default function activate(orca, options = {}) {
     const mode = isExplainMode(input.mode) ? input.mode : 'overview'
     const requestId = typeof input.requestId === 'string' ? input.requestId.slice(0, 64) : undefined
     const { workspaceId } = selection
-    await requireWorkspaceRoot(workspaceId, selection.relativePath)
+    const root = await requireWorkspaceRoot(workspaceId, selection.relativePath)
+    const change = selection.change === undefined ? null : checkChange(selection)
+    const blocks = change ? await changeBlocks(root, workspaceId, selection, change) : null
+    if (change && blocks === null) {
+      // Not an error: the editor reads the committed text again and redraws its marks.
+      return { started: false, stale: true }
+    }
+    const request = change
+      ? formatChangeRequest(selection, blocks, mode)
+      : formatExplanationRequest(selection, mode)
     const current = await conversation(workspaceId)
     const turnId = randomUUID()
-    begin(current, formatExplanationRequest(selection, mode), { selection, mode, turnId })
+    begin(current, request, {
+      selection: change ? { ...selection, change: true } : selection,
+      mode,
+      turnId
+    })
     const row = (await localWorkspaces().catch(() => [])).find((item) => item.id === workspaceId)
     const context = await orca.host.call('workspace.readContext', {}).catch(() => null)
     explained = {

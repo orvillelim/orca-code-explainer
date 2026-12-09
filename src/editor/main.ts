@@ -1,13 +1,23 @@
 import './editor.css'
 import { monaco } from '../shared/monaco-setup'
-import { captureSelection, installExplainMenu } from './selection-action'
+import { blockLines } from '../shared/line-diff.mjs'
+import { captureSelection, CURSOR_IN_CHANGE, installExplainMenu } from './selection-action'
+import {
+  capBlocks,
+  debounced,
+  fitExplainInput,
+  lastSelectedLine,
+  rateLimit,
+  unlocatedBase
+} from './change-view'
+import { installChangeMarks } from './change-marks'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
 import { BASE_FONT_SIZE, installEditorZoom, setHintScale } from './editor-zoom'
 import { createEditorNotice, REVEAL_FAILED_NOTICE } from './editor-notice'
 import { registerGodotLanguages } from '../shared/godot-languages'
 import { rememberLanguage, rememberedLanguage } from './language-memory'
-import type { ExplainMode, LocatedFile, StepLines } from '../protocol'
+import type { ExplainMode, ExplainSelection, LocatedFile, StepLines } from '../protocol'
 
 function byId(id: string): HTMLElement {
   const node = document.getElementById(id)
@@ -18,6 +28,11 @@ function byId(id: string): HTMLElement {
 }
 
 registerGodotLanguages()
+
+/** Returning to the tab fires several events at once: the marks re-read once, after this pause. */
+const REFRESH_DELAY_MS = 250
+/** An unknown file (new, unsaved) is searched for at most this often. */
+const LOCATE_INTERVAL_MS = 10_000
 
 const orca = globalThis.orca
 const editorRoot = byId('editor')
@@ -164,9 +179,72 @@ async function start(): Promise<void> {
       }
     }
   }
+  // --- Lines changed since the last commit ---
+  /** The worker answered where the file is (found or not): before that, no note yet. */
+  let locateAnswered = false
+  const marks = installChangeMarks(instance, {
+    root: byId('changes'),
+    fetchBase: async () => {
+      if (!file?.workspaceId || !file.relativePath) {
+        return unlocatedBase(locateAnswered)
+      }
+      return orca.plugin.request('fileBase', {
+        workspaceId: file.workspaceId,
+        relativePath: file.relativePath
+      })
+    }
+  })
+  const cursorInChange = instance.createContextKey<boolean>(CURSOR_IN_CHANGE, false)
+  marks.onCursorInBlock((inBlock) => cursorInChange.set(inBlock))
+  /** An unknown file is searched for again now and then, not on every push: searching reads files. */
+  const mayLocate = rateLimit(LOCATE_INTERVAL_MS)
+  /** Finds the file again when it is still unknown (it may have been saved since), then re-reads. */
+  const refreshNow = (): void => {
+    if (file?.relativePath) {
+      marks.refresh()
+      return
+    }
+    if (!mayLocate()) {
+      return
+    }
+    void locate(model.getValue())
+      .then((located) => {
+        if (located.relativePath) {
+          applyLocated(located)
+          marks.refresh()
+        }
+      })
+      .catch(() => undefined)
+  }
+  // Coming back fires both `focus` and `visibilitychange`: one read for both.
+  const refreshMarks = debounced(refreshNow, REFRESH_DELAY_MS)
+  // A commit leaves the text alone, so the marks re-read HEAD when the tab or window comes back,
+  // when another editor saw HEAD move, and when Orca pushes new text (an agent's edit).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      refreshMarks()
+    }
+  })
+  window.addEventListener('focus', refreshMarks)
+  orca.plugin.on('headMoved', ({ workspaceId, head }) => {
+    // This editor's own read may be what told the worker HEAD moved: then it is current already.
+    if (workspaceId === file?.workspaceId && marks.base()?.head !== head) {
+      refreshMarks()
+    }
+  })
+  session.onReplace(() => {
+    if (!file?.relativePath) {
+      refreshMarks()
+    }
+  })
+
   void locating
     .then((located) => applyLocated(located, true))
     .catch((error: unknown) => console.warn('Code Explainer: could not find this file', error))
+    .finally(() => {
+      locateAnswered = true
+      marks.refresh()
+    })
 
   const explain = async (mode: ExplainMode): Promise<void> => {
     if (!file?.relativePath) {
@@ -182,6 +260,19 @@ async function start(): Promise<void> {
       notice.show('Open this file from a project on this computer to explain it.')
       return
     }
+    // Only the cursor in a changed block (a shortcut, no selection): explain the whole block.
+    const current = instance.getSelection()
+    if (!current || current.isEmpty()) {
+      const block = marks.atCursor()
+      if (!block) {
+        return
+      }
+      const [from, to] = blockLines(block)
+      instance.setSelection(new monaco.Selection(from, 1, to, model.getLineMaxColumn(to)))
+      instance.revealLinesInCenterIfOutsideViewport(from, to)
+      // The block is selected to show what is explained; the action already ran, so no menu.
+      menu.hide()
+    }
     const contextLines = await orca.settings.get('contextLines').catch(() => undefined)
     const selection = captureSelection(
       instance,
@@ -195,15 +286,69 @@ async function start(): Promise<void> {
     if (!selection) {
       return
     }
+    const change = menu.asChange() ? changeOf(selection) : undefined
+    if (change) {
+      selection.change = change
+    }
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
     pendingRequest = requestId
     try {
-      await orca.plugin.request('explain', { selection, mode, requestId })
+      // Cut to the frame's request limit: a large new file is one block as long as the file.
+      const answer = await orca.plugin.request(
+        'explain',
+        fitExplainInput({ selection, mode, requestId })
+      )
+      if (!answer.started) {
+        marks.refresh()
+        notice.show(
+          'The last commit changed since the marks were drawn. They are up to date now: explain again.'
+        )
+      }
     } catch (error) {
       notice.show(errorMessage(error), { showTab: true })
     }
   }
-  installExplainMenu(instance, (mode) => void explain(mode))
+  /** The changed blocks the selection touches, with their lines as they are now. */
+  const changeOf = (selection: ExplainSelection): ExplainSelection['change'] => {
+    const last = lastSelectedLine({
+      startLineNumber: selection.startLine,
+      endLineNumber: selection.endLine,
+      endColumn: selection.endColumn
+    })
+    const touched = marks.touching(selection.startLine, last)
+    const base = marks.base()
+    if (touched.length === 0 || !base) {
+      return undefined
+    }
+    // A selection over many changes sends the first ones and says how many more there are.
+    const { blocks, omitted } = capBlocks(touched)
+    return {
+      baseHash: base.hash,
+      ...(omitted > 0 ? { omitted } : {}),
+      blocks: blocks.map(({ oldStart, oldLines, newStart, newLines }) => ({
+        oldStart,
+        oldLines,
+        newStart,
+        newLines,
+        newText:
+          newLines === 0
+            ? ''
+            : model.getValueInRange({
+                startLineNumber: newStart,
+                startColumn: 1,
+                endLineNumber: newStart + newLines - 1,
+                endColumn: model.getLineMaxColumn(newStart + newLines - 1)
+              })
+      }))
+    }
+  }
+  const menu = installExplainMenu(
+    instance,
+    (mode) => void explain(mode),
+    (selected) =>
+      marks.touching(selected.startLineNumber, lastSelectedLine(selected)).length > 0
+  )
+  marks.onBlocksChanged(() => menu.refresh())
 }
 
 start().catch((error: unknown) => {

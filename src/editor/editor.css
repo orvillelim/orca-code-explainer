@@ -45,6 +45,165 @@
   margin-left: 3px;
 }
 
+/* Lines changed since the last commit (change-marks.ts). Gutter colors follow VS Code's source
+   control defaults; line tints use Monaco's diff colors, as Orca's diff view does. */
+:root {
+  --changes-added: #2ea043;
+  --changes-modified: #2090d3;
+  --changes-deleted: #e5534b;
+}
+html.dark {
+  --changes-added: #2ea043;
+  --changes-modified: #1b81a8;
+  --changes-deleted: #f85149;
+}
+.monaco-editor .changes-gutter {
+  margin-left: 3px;
+  width: 3px !important;
+}
+.monaco-editor .changes-added {
+  background: var(--changes-added);
+}
+.monaco-editor .changes-modified {
+  background: var(--changes-modified);
+}
+/* Removed lines: a red wedge on the gap, at the bottom of the line before it (or atop line 1). */
+.monaco-editor .changes-deleted {
+  overflow: visible;
+}
+.monaco-editor .changes-deleted::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  bottom: -5px;
+  z-index: 1;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid var(--changes-deleted);
+}
+.monaco-editor .changes-deleted.changes-deleted-top::after {
+  top: 0;
+  bottom: auto;
+}
+.monaco-editor .changes-line-added {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgb(155 185 85 / 0.2));
+}
+.monaco-editor .changes-line-modified {
+  background: color-mix(in srgb, var(--changes-modified) 13%, transparent);
+}
+/* The old lines of a block, shown while the pointer is over its gutter mark. */
+.changes-hover {
+  max-width: min(640px, 80vw);
+  max-height: 50vh;
+  overflow: auto;
+  padding: 6px 8px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--changes-deleted);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+  font-size: 12px;
+  pointer-events: none;
+  zoom: var(--hint-zoom, 1);
+}
+.changes-hover-title {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.changes-hover-code {
+  margin: 0;
+  padding: 4px 6px;
+  font-family: var(--orca-font-mono, var(--font-mono));
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+  background: var(--vscode-diffEditor-removedLineBackground, rgb(255 0 0 / 0.2));
+  border-radius: 3px;
+}
+.changes-hover-more {
+  margin-top: 4px;
+  color: var(--muted);
+}
+/* "Change n of m ↑ ↓", or why there are no marks, at the editor's top right. */
+.changes-bar {
+  position: absolute;
+  top: 6px;
+  right: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(520px, calc(100% - 48px));
+  padding: 2px 2px 2px 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--changes-modified);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
+  font-size: 12px;
+}
+.changes-bar.changes-note {
+  border-left-color: var(--muted);
+  color: var(--muted);
+}
+.changes-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+.changes-bar .pane-button {
+  height: 22px;
+}
+.changes-bar .pane-icon {
+  width: 22px;
+}
+
+/* "As a change", above the menu's actions when the selection touches changed lines. */
+.explain-menu-chip {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--key-line);
+  background: color-mix(in srgb, var(--changes-modified) 10%, var(--key));
+  color: var(--muted);
+  font:
+    12px/1.2 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.explain-menu-chip-on {
+  color: var(--ink);
+}
+.explain-menu-chip:hover {
+  background: color-mix(in srgb, var(--changes-modified) 20%, var(--key));
+}
+.explain-menu-chip-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1;
+}
+.explain-menu-chip-on .explain-menu-chip-box {
+  color: var(--on-heat);
+  background: var(--changes-modified);
+  border-color: var(--changes-modified);
+}
 
 /* The selection menu: Explain, Break it down, Call hierarchy, Interactive, stacked under the
    selection. */

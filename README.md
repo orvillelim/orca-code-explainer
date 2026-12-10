@@ -218,12 +218,13 @@ Code Explainer tab (right sidebar) ◄── streamed answer ◄── claude / 
   - `main.ts` keeps Monaco in sync with Orca's document, sends explanations and highlights a walkthrough step's lines.
   - `selection-action.ts` is the menu; `editor-notice.ts` the note shown when the tab can't open by itself.
   - `editor-zoom.ts` handles the editor's zoom.
+  - `change-highlight/` marks the lines changed since the last commit and steps through them.
 - **`src/panel/`:** the Code Explainer tab.
   - `main.ts` follows the focused workspace and draws its conversation.
   - `explain-pane.ts` and `answer-markdown.ts` render the conversation.
   - `walkthrough.ts` and `mermaid-runtime.ts` draw the interactive flowchart.
 - **`src/models/`:** `protocol.ts`, the types of the messages between the editor, the tab and the worker.
-- **`src/shared/`:** Monaco setup, Godot grammars, zoom and colors used by both, and `constants.mjs`: the fixed values more than one file uses, and the zoom's.
+- **`src/shared/`:** Monaco setup, Godot grammars, zoom and colors used by both, and `constants.mjs`: the fixed values more than one file uses, and the zoom's. `change-highlight/` holds the line diff behind the change marks, which the worker uses too.
 - **`src/explain-modes.mjs`:** the instructions for each of the four actions, in one place.
 - **`worker/`:**
   - `main.mjs` handles conversations and finds the file by its content, since Orca doesn't give plugins the path.

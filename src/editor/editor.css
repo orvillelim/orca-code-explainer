@@ -45,7 +45,7 @@
   margin-left: 3px;
 }
 
-/* Lines changed since the last commit (change-marks.ts). Gutter colors follow VS Code's source
+/* Lines changed since the last commit (change-highlight/change-marks.ts). Gutter colors follow VS Code's source
    control defaults; line tints use Monaco's diff colors, as Orca's diff view does. */
 :root {
   --changes-added: #2ea043;

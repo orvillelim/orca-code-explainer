@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { EXPLAIN_MODES } from '../src/explain-modes.mjs'
-import { splitLines } from '../src/shared/split-lines.mjs'
+import { splitLines } from '../src/shared/change-highlight/split-lines.mjs'
 
 const INSTRUCTIONS_MAX_CHARS = 128_000
 /** How much old and new text one change request carries, over all its blocks. */

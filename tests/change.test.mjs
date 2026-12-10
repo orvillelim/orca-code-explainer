@@ -7,9 +7,9 @@ import test from 'node:test'
 import activate, { deactivate } from '../worker/main.mjs'
 import { formatChangeRequest, withOldLines } from '../worker/project-context.mjs'
 import { EXPLAIN_MODES } from '../src/explain-modes.mjs'
-import { diffLines } from '../src/shared/line-diff.mjs'
+import { diffLines } from '../src/shared/change-highlight/line-diff.mjs'
 import { fingerprintText } from '../src/text-fingerprint.mjs'
-import { fitExplainInput, REQUEST_MAX_BYTES } from '../src/editor/change-view.ts'
+import { fitExplainInput, REQUEST_MAX_BYTES } from '../src/editor/change-highlight/change-view.ts'
 
 const git = (cwd, ...args) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {

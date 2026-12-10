@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { blockAt, blockLines, blocksTouching, diffLines, modelLines, splitLines } from '../src/shared/line-diff.mjs'
+import { blockAt, blockLines, blocksTouching, diffLines, modelLines, splitLines } from '../src/shared/change-highlight/line-diff.mjs'
 import { generatedCases } from './diff-cases.mjs'
 
 const lines = (...items) => items.join('\n') + '\n'

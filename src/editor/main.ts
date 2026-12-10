@@ -1,6 +1,6 @@
 import './editor.css'
 import { monaco } from '../shared/monaco-setup'
-import { blockLines } from '../shared/line-diff.mjs'
+import { blockLines } from '../shared/change-highlight/line-diff.mjs'
 import { captureSelection, installExplainMenu } from './selection-action'
 import {
   capBlocks,
@@ -9,8 +9,8 @@ import {
   lastSelectedLine,
   rateLimit,
   unlocatedBase
-} from './change-view'
-import { installChangeMarks } from './change-marks'
+} from './change-highlight/change-view'
+import { installChangeMarks } from './change-highlight/change-marks'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
 import { installEditorZoom, setHintScale } from './editor-zoom'

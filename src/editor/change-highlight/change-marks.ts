@@ -2,7 +2,7 @@
 // modified lines, a red wedge where lines were removed, a hover with the old lines, and a
 // "Change n of m" control. The worker reads the committed text; the diff runs here, on the buffer.
 import type { editor } from 'monaco-editor'
-import { monaco } from '../shared/monaco-setup'
+import { monaco } from '../../shared/monaco-setup'
 import {
   blockAt,
   blockLines,
@@ -10,9 +10,9 @@ import {
   diffLines,
   modelLines,
   type ChangeBlock
-} from '../shared/line-diff.mjs'
-import type { FileBase } from '../models/protocol'
-import { fingerprintText } from '../text-fingerprint.mjs'
+} from '../../shared/change-highlight/line-diff.mjs'
+import type { FileBase } from '../../models/protocol'
+import { fingerprintText } from '../../text-fingerprint.mjs'
 import { baseNote, changeLabel, stepBlock } from './change-view'
 
 /** How long typing must pause before the marks follow. */

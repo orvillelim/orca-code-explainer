@@ -5,7 +5,7 @@
 // time limit). So the marks are the lines Orca's diff shows. Plain JS with relative imports only,
 // so the editor frame and Node (tests, `orca plugin test`) share it; the worker needs only
 // split-lines.mjs.
-import { DefaultLinesDiffComputer } from '../../vendor/monaco-editor/esm/vs/editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js'
+import { DefaultLinesDiffComputer } from '../../../vendor/monaco-editor/esm/vs/editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js'
 import { modelLines, splitLines } from './split-lines.mjs'
 
 export { modelLines, splitLines }

@@ -179,21 +179,38 @@ async function hasText(fullPath, fingerprint) {
  * path, so this is how the plugin learns which file it shows. An aborted `signal` stops it;
  * `extensions` (lowercase, with the dot), when given, are the only file types checked.
  */
-export async function locateFile(root, fingerprint, signal, extensions) {
+export async function locateFile(
+  root,
+  fingerprint,
+  signal,
+  extensions,
+  { listFiles, walkLimit = LOCATE_FILE_LIMIT } = {}
+) {
   const found = []
-  await walkProject(
-    root,
-    LOCATE_FILE_LIMIT,
-    async (fullPath, relativePath) => {
-      if (extensions && !extensions.has(extname(relativePath).toLowerCase())) {
-        return
+  const consider = async (fullPath, relativePath) => {
+    if (extensions && !extensions.has(extname(relativePath).toLowerCase())) {
+      return
+    }
+    if (found.length < 5 && (await hasText(fullPath, fingerprint))) {
+      found.push(relativePath)
+    }
+  }
+  // Git's list first (`listFiles`): the walk stops after LOCATE_FILE_LIMIT files, and a project
+  // with large ignored folders (build output, Pods, DerivedData) never reaches its own files.
+  const listed = listFiles ? await listFiles(root).catch(() => null) : null
+  if (listed) {
+    for (const relativePath of listed) {
+      if (found.length >= 5 || signal?.aborted) {
+        break
       }
-      if (found.length < 5 && (await hasText(fullPath, fingerprint))) {
-        found.push(relativePath)
-      }
-    },
-    signal
-  )
+      await consider(join(root, relativePath), relativePath)
+    }
+    if (found.length > 0) {
+      return found
+    }
+  }
+  // Not in git's list (an ignored file, or no repository): walk the folder.
+  await walkProject(root, walkLimit, consider, signal)
   return found
 }
 

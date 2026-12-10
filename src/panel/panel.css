@@ -1,0 +1,7 @@
+@import '../shared/palette.css';
+@import './pane.css';
+
+/* The tab is the whole page: the conversation fills the sidebar's height at any zoom. */
+.pane {
+  height: calc(100vh / var(--pane-zoom, 1));
+}

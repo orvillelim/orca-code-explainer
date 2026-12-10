@@ -7,15 +7,8 @@
   <body>
     <div class="layout">
       <div id="editor"></div>
-      <div id="splitter" class="splitter" hidden></div>
-      <aside id="pane" class="pane" hidden></aside>
-      <button
-        id="conversation"
-        class="pane-button conversation-button"
-        type="button"
-        title="Show this workspace's Code Explainer conversation"
-        hidden
-      ></button>
+      <div id="changes" class="changes-bar" role="status" hidden></div>
+      <div id="notice" class="editor-notice" role="status" hidden></div>
     </div>
     <script type="module" src="./editor.js"></script>
   </body>

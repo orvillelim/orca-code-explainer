@@ -1,7 +1,8 @@
 import type { editor, IPosition, Selection } from 'monaco-editor'
-import { monaco } from './monaco-setup'
-import type { ExplainSelection } from '../protocol'
+import { monaco } from '../shared/monaco-setup'
+import type { ExplainSelection } from '../models/protocol'
 import { EXPLAIN_MODES, type ExplainMode } from '../explain-modes.mjs'
+import { CURSOR_IN_CHANGE } from '../shared/constants.mjs'
 
 /** Why 48 KiB: the frame-to-worker request carries at most 64 KiB of JSON. */
 const MAX_SELECTION_CHARS = 48 * 1024
@@ -91,12 +92,53 @@ const MENU: MenuItem[] = [
  */
 export function installExplainMenu(
   instance: editor.IStandaloneCodeEditor,
-  run: (mode: ExplainMode) => void
-): { setEnabled: (enabled: boolean) => void } {
+  run: (mode: ExplainMode) => void,
+  /** Whether the selection touches lines changed since the last commit: shows the chip. */
+  touchesChange: (selection: Selection) => boolean = () => false
+): {
+  setEnabled: (enabled: boolean) => void
+  /** "As a change" is on: on by default, the chip turns it off for this editor. */
+  asChange: () => boolean
+  /** The marks moved: show or hide the chip while the menu is open. */
+  refresh: () => void
+  /** Closes the menu (it returns with the next selection). */
+  hide: () => void
+} {
   let enabled = true
+  let asChange = true
   const node = document.createElement('div')
   node.className = 'explain-menu'
   node.setAttribute('role', 'menu')
+  // "As a change": shown when the selection touches marked lines.
+  const chip = document.createElement('button')
+  chip.type = 'button'
+  chip.className = 'explain-menu-chip'
+  chip.setAttribute('role', 'menuitemcheckbox')
+  const chipBox = document.createElement('span')
+  chipBox.className = 'explain-menu-chip-box'
+  const chipLabel = document.createElement('span')
+  chipLabel.className = 'explain-menu-label'
+  chipLabel.textContent = 'As a change'
+  const chipHint = document.createElement('span')
+  chipHint.className = 'explain-menu-keys'
+  chip.append(chipBox, chipLabel, chipHint)
+  const drawChip = (): void => {
+    chip.setAttribute('aria-checked', String(asChange))
+    chip.classList.toggle('explain-menu-chip-on', asChange)
+    chipBox.textContent = asChange ? '✓' : ''
+    chipHint.textContent = asChange ? 'vs last commit' : 'off'
+    chip.title = asChange
+      ? 'Explains what changed since the last commit. Click to explain the code as it is now.'
+      : 'Explains the code as it is now. Click to explain what changed since the last commit.'
+  }
+  drawChip()
+  chip.addEventListener('mousedown', (event) => event.preventDefault())
+  chip.addEventListener('click', () => {
+    asChange = !asChange
+    drawChip()
+  })
+  chip.hidden = true
+  node.append(chip)
   for (const item of MENU) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -164,6 +206,7 @@ export function installExplainMenu(
     const selection = instance.getSelection()
     position =
       enabled && !dragging && selection && !selection.isEmpty() ? anchorOf(selection) : null
+    chip.hidden = !(position !== null && selection && touchesChange(selection))
     node.hidden = position === null
     instance.layoutContentWidget(widget)
   }
@@ -252,7 +295,8 @@ export function installExplainMenu(
     instance.addAction({
       id: `orca.codeExplainer.${item.mode}`,
       label: EXPLAIN_MODES[item.mode].label,
-      precondition: 'editorHasSelection',
+      // Also with only the cursor in a changed block: main.ts selects the block first.
+      precondition: `editorHasSelection || ${CURSOR_IN_CHANGE}`,
       keybindings: [item.keybinding],
       contextMenuGroupId: 'navigation',
       contextMenuOrder: index,
@@ -269,6 +313,13 @@ export function installExplainMenu(
     setEnabled(next) {
       enabled = next
       update()
-    }
+    },
+    asChange: () => asChange,
+    refresh() {
+      // Never reopens a menu closed with Escape or an action: only the chip follows the marks.
+      const selection = instance.getSelection()
+      chip.hidden = !(position !== null && selection && touchesChange(selection))
+    },
+    hide
   }
 }

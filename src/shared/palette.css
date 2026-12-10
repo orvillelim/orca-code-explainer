@@ -1,0 +1,109 @@
+/*
+ * Palette. Dark mode uses the Code Explainer palette; light mode keeps Orca's own colors, since
+ * the palette is dark-only. Everything below reads these roles, never raw colors.
+ */
+:root {
+  --radius-sm: calc(var(--orca-radius, 0.5rem) - 2px);
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --bg: var(--orca-background);
+  --panel: var(--orca-card);
+  --line: var(--orca-border);
+  --ink: var(--orca-foreground);
+  --muted: var(--orca-muted-foreground);
+  --heat: #c45f0a;
+  --aim: #0e7f99;
+  --ok: #2f8a3e;
+  --bad: var(--orca-destructive);
+  --key: var(--orca-secondary);
+  --key-line: var(--orca-border);
+  --code-ink: #a4501a;
+  --on-heat: #ffffff;
+}
+html.dark {
+  --bg: #0f141b;
+  --panel: #161d27;
+  --line: #2a3542;
+  --ink: #dbe3ec;
+  --muted: #8a99aa;
+  --heat: #ff9a3c;
+  --aim: #5ccfe6;
+  --ok: #7fd18b;
+  --bad: #ff5d5d;
+  --key: #222c38;
+  --key-line: #3a4756;
+  --code-ink: #ffc49b;
+  --on-heat: #0f141b;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    13px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 1px solid var(--aim);
+  outline-offset: 1px;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--key-line) transparent;
+}
+
+
+/* Controls shared by the tab and the editor */
+.pane-select,
+.pane-input,
+.pane-button,
+.pane-chip {
+  font: inherit;
+  color: var(--ink);
+  background: var(--key);
+  border: 1px solid var(--key-line);
+  border-radius: var(--radius-sm);
+}
+.pane-select {
+  height: 26px;
+  padding: 0 4px;
+}
+.pane-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  height: 26px;
+  padding: 0 9px;
+  cursor: pointer;
+}
+.pane-button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.pane-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pane-primary {
+  color: var(--on-heat);
+  background: var(--heat);
+  border-color: var(--heat);
+  font-weight: 600;
+}
+.pane-primary:hover:not(:disabled) {
+  border-color: var(--heat);
+  filter: brightness(1.08);
+}
+.pane-icon {
+  width: 26px;
+  padding: 0;
+  color: var(--muted);
+}

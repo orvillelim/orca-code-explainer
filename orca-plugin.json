@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "code-explainer",
   "name": "Code Explainer",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Highlight code and Claude Code or Codex explains it: a quick overview, a piece-by-piece breakdown, a call hierarchy, or an interactive flowchart you step through. Reads your project read-only.",
   "author": {
     "name": "orvillelim",
@@ -12,11 +12,27 @@
   "repository": "https://github.com/orvillelim/orca-code-explainer",
   "license": "MIT",
   "engines": {
-    "orca": ">=1.4.256"
+    "orca": ">=1.4.291"
   },
   "pluginApi": 1,
   "main": "worker/main.mjs",
   "contributes": {
+    "panels": [
+      {
+        "id": "explain",
+        "title": "Code Explainer",
+        "icon": "lightbulb",
+        "entry": "dist/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      {
+        "id": "code-explainer.revealPanel",
+        "title": "Code Explainer: Show the Code Explainer tab"
+      }
+    ],
     "customEditors": [
       {
         "id": "code",
@@ -98,7 +114,7 @@
       {
         "key": "provider",
         "title": "Agent",
-        "description": "Who explains the code in a new conversation. To switch an existing one, pick the agent at the top of the pane; that starts a new conversation with it.",
+        "description": "Who explains the code in a new conversation. To switch an existing one, pick the agent at the top of the Code Explainer tab; that starts a new conversation with it.",
         "type": "string",
         "enum": [
           "claude",

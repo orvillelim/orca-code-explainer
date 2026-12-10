@@ -4,21 +4,29 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { agentDirectory, agentOptions, runAgentTurn } from './agent-cli.mjs'
 import {
+  formatChangeRequest,
   formatExplanationRequest,
   loadExplainerContext,
+  withOldLines,
   prepareExplainerPrompt
 } from './project-context.mjs'
+import { BaseRefused, readFileBase, repositoryFiles } from './git-base.mjs'
+import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
+import { MAX_CHANGE_BLOCKS } from '../src/shared/constants.mjs'
+import { contextKey } from '../src/workspace-change-listener.mjs'
+import { fingerprintText } from '../src/text-fingerprint.mjs'
 
+const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
+/** The sidebar tab that shows the conversation. */
+const PANEL_ID = 'explain'
 /** How long a lookup may keep searching other workspaces after the focused one. */
 const LOCATE_BUDGET_MS = 5000
 /** The file types the plugin's editors open: only these can be the file shown in one. */
 const EDITOR_EXTENSIONS = new Set(
-  JSON.parse(
-    readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')
-  ).contributes.customEditors.flatMap((editor) =>
+  MANIFEST.contributes.customEditors.flatMap((editor) =>
     editor.extensions.map((extension) => extension.toLowerCase())
   )
 )
@@ -54,7 +62,9 @@ async function firstMatch(workspaces, fingerprint) {
     return await new Promise((resolve) => {
       let pending = workspaces.length
       for (const workspace of workspaces) {
-        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS)
+        locateFile(workspace.path, fingerprint, controller.signal, EDITOR_EXTENSIONS, {
+          listFiles: repositoryFiles
+        })
           .then((paths) => {
             if (paths.length > 0 && !controller.signal.aborted) {
               controller.abort()
@@ -89,7 +99,9 @@ function hostError(code, message) {
   return Object.assign(new Error(message), { code })
 }
 
-export default function activate(orca) {
+/** `options.revealer`: tests pass a stand-in for the CLI call that shows the tab. */
+export default function activate(orca, options = {}) {
+  const revealer = options.revealer ?? createPanelRevealer({ id: MANIFEST.id, panel: PANEL_ID })
   const mcp = createWorkspaceMcp()
   live.mcp = mcp
   /** @type {Map<string, any>} */
@@ -274,16 +286,17 @@ export default function activate(orca) {
   }
 
   /** `selection` and `mode`: a menu action on a selection; `shown`: the transcript's label for `text`. */
-  async function startTurn(current, text, { selection, mode, shown } = {}) {
+  /** `turnId`: the user turn's id, when the caller needs it before the turn is posted. */
+  async function startTurn(current, text, { selection, mode, shown, turnId } = {}) {
     if (current.run) {
       throw hostError('conflict', 'The agent is still answering. Stop it or wait.')
     }
     current.error = null
     const userTurn = {
-      id: randomUUID(),
+      id: turnId ?? randomUUID(),
       role: 'user',
       text: selection
-        ? `${EXPLAIN_MODES[mode ?? 'overview'].label} · ${selection.relativePath ?? 'the selection'}`
+        ? `${EXPLAIN_MODES[mode ?? 'overview'].label} · ${selection.relativePath ?? 'the selection'}${selection.change ? ' (change)' : ''}`
         : (shown ?? text),
       status: 'done',
       tools: [],
@@ -292,7 +305,8 @@ export default function activate(orca) {
             selection: {
               relativePath: selection.relativePath ?? 'unsaved file',
               startLine: selection.startLine,
-              endLine: selection.endLine
+              endLine: selection.endLine,
+              ...(selection.change ? { change: true } : {})
             },
             mode: mode ?? 'overview'
           }
@@ -444,6 +458,19 @@ export default function activate(orca) {
     ) {
       throw hostError('invalid_params', 'A text fingerprint is required.')
     }
+    const started = Date.now()
+    const located = await locateText(fingerprint)
+    // One line per editor opened: which file it is, or that it was not found (no marks then).
+    orca.log(
+      located.relativePath
+        ? `locate: ${located.relativePath} in ${located.workspaceId} (${Date.now() - started} ms)`
+        : `locate: not found (${located.searched} workspaces, ${Date.now() - started} ms)`
+    )
+    return { workspaceId: located.workspaceId, relativePath: located.relativePath, alsoMatches: located.alsoMatches }
+  })
+
+  /** Where the text is: a remembered place, else a search, focused workspace first. */
+  async function locateText(fingerprint) {
     const workspaces = await localWorkspaces()
     const candidates = focusCandidates(
       workspaces,
@@ -475,7 +502,9 @@ export default function activate(orca) {
           return found(focused, relativePath, [])
         }
       }
-      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS)
+      const paths = await locateFile(focused.path, fingerprint, undefined, EDITOR_EXTENSIONS, {
+        listFiles: repositoryFiles
+      })
       if (paths.length > 0) {
         return found(focused, paths[0], paths.slice(1))
       }
@@ -496,8 +525,130 @@ export default function activate(orca) {
     if (match) {
       return found(match.workspace, match.paths[0], match.paths.slice(1))
     }
-    return { workspaceId: candidates[0]?.id ?? null, relativePath: null, alsoMatches: [] }
+    return {
+      workspaceId: candidates[0]?.id ?? null,
+      relativePath: null,
+      alsoMatches: [],
+      searched: workspaces.length
+    }
+  }
+
+  /**
+   * The HEAD each repository was last compared with, by workspace and nested repository (a
+   * submodule has its own), to tell editors after a commit.
+   */
+  const heads = new Map()
+  /** Posts `headMoved` when the base's HEAD differs from the last one seen for its repository. */
+  function noteHead(workspaceId, base) {
+    const key = `${workspaceId}\0${base.repository ?? ''}`
+    const before = heads.get(key)
+    heads.set(key, base.head)
+    if (before !== undefined && before !== base.head) {
+      orca.panels.post('headMoved', { workspaceId, head: base.head })
+    }
+  }
+
+  // The file's text at the last commit, so the editor can mark the lines changed since then.
+  orca.panels.handle('fileBase', async (input) => {
+    const workspaceId = input?.workspaceId
+    if (typeof workspaceId !== 'string' || typeof input?.relativePath !== 'string') {
+      throw hostError('invalid_params', 'workspaceId and relativePath are required.')
+    }
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const row = workspaces.find((workspace) => workspace.id === workspaceId)
+    if (!row) {
+      throw hostError('unavailable', 'Orca does not list this workspace.')
+    }
+    if (row.hostId && row.hostId !== 'local') {
+      return {
+        status: 'unavailable',
+        text: '',
+        head: null,
+        reason: 'This file is on another host (SSH or WSL): change marks need a project on this computer.'
+      }
+    }
+    try {
+      const base = await readFileBase(row.path, input.relativePath)
+      if (base.status !== 'not-git' && base.status !== 'unavailable') {
+        noteHead(workspaceId, base)
+      }
+      orca.log(
+        `fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: ${base.status}${base.head ? ` at ${base.head.slice(0, 7)}` : ''}${base.reason ? ` (${base.reason})` : ''}`
+      )
+      return base
+    } catch (error) {
+      orca.log(`fileBase: ${input.relativePath} in ${row.name ?? workspaceId}: refused (${error.message})`)
+      if (error instanceof BaseRefused) {
+        throw hostError('invalid_params', error.message)
+      }
+      throw error
+    }
   })
+
+  /**
+   * `selection.change`, checked: the blocks the selection touches, in buffer and HEAD lines (a
+   * side with lines starts at line 1 or later), how many more were left out, and the hash of the
+   * committed text they were diffed against.
+   */
+  function checkChange(selection) {
+    const { blocks, omitted = 0, baseHash } = selection.change ?? {}
+    const count = (value) => Number.isSafeInteger(value) && value >= 0
+    const side = (start, lines) => count(start) && count(lines) && (lines === 0 || start >= 1)
+    if (
+      !Array.isArray(blocks) ||
+      blocks.length === 0 ||
+      blocks.length > MAX_CHANGE_BLOCKS ||
+      !count(omitted) ||
+      typeof baseHash !== 'string' ||
+      !blocks.every(
+        (block) =>
+          side(block?.oldStart, block?.oldLines) &&
+          side(block.newStart, block.newLines) &&
+          block.oldLines + block.newLines > 0 &&
+          typeof block.newText === 'string' &&
+          (block.trimmed === undefined || typeof block.trimmed === 'boolean')
+      )
+    ) {
+      throw hostError('invalid_params', 'A change needs between 1 and 50 valid blocks.')
+    }
+    return { blocks, omitted, baseHash }
+  }
+
+  /**
+   * Each block with its old lines, read from HEAD by the worker itself (renames included); null
+   * when the committed text is not the one the editor diffed (a commit since the marks were drawn):
+   * its line numbers would point at the wrong old lines.
+   */
+  async function changeBlocks(root, workspaceId, selection, change) {
+    let base = { status: 'untracked', text: '', head: null }
+    if (selection.relativePath) {
+      try {
+        base = await readFileBase(root, selection.relativePath)
+      } catch (error) {
+        throw hostError('invalid_params', `Could not read the last commit's version: ${error.message}`)
+      }
+    }
+    if (base.status === 'not-git' || base.status === 'unavailable') {
+      throw hostError('unavailable', `Could not read the last commit's version: ${base.reason}`)
+    }
+    noteHead(workspaceId, base)
+    if (fingerprintText(base.text).hash !== change.baseHash) {
+      return null
+    }
+    return {
+      status: base.status,
+      basePath: base.status === 'renamed' ? base.basePath : undefined,
+      omitted: change.omitted,
+      blocks: withOldLines(base.text, change.blocks)
+    }
+  }
+
+  /**
+   * The conversation the last explain went to, and the focused workspace (as `contextKey`) when it
+   * did. The tab shows it, not Orca's focused workspace, until the focus moves: the file the
+   * editor explained can be in another workspace than the focused one (`locate`'s fallbacks).
+   */
+  let explained = null
 
   orca.panels.handle('explain', async (input) => {
     const selection = input?.selection
@@ -509,9 +660,49 @@ export default function activate(orca) {
       throw hostError('invalid_params', 'A selection is required.')
     }
     const mode = isExplainMode(input.mode) ? input.mode : 'overview'
-    await requireWorkspaceRoot(selection.workspaceId, selection.relativePath)
-    const current = await conversation(selection.workspaceId)
-    return begin(current, formatExplanationRequest(selection, mode), { selection, mode })
+    const requestId = typeof input.requestId === 'string' ? input.requestId.slice(0, 64) : undefined
+    const { workspaceId } = selection
+    const root = await requireWorkspaceRoot(workspaceId, selection.relativePath)
+    const change = selection.change === undefined ? null : checkChange(selection)
+    const blocks = change ? await changeBlocks(root, workspaceId, selection, change) : null
+    if (change && blocks === null) {
+      // Not an error: the editor reads the committed text again and redraws its marks.
+      return { started: false, stale: true }
+    }
+    const request = change
+      ? formatChangeRequest(selection, blocks, mode)
+      : formatExplanationRequest(selection, mode)
+    const current = await conversation(workspaceId)
+    const turnId = randomUUID()
+    begin(current, request, {
+      selection: change ? { ...selection, change: true } : selection,
+      mode,
+      turnId
+    })
+    const row = (await localWorkspaces().catch(() => [])).find((item) => item.id === workspaceId)
+    const context = await orca.host.call('workspace.readContext', {}).catch(() => null)
+    explained = {
+      workspaceId,
+      name: row?.name ?? null,
+      branch: row?.branch ?? null,
+      contextKey: contextKey(context)
+    }
+    orca.panels.post('focusConversation', {
+      workspaceId,
+      name: explained.name,
+      branch: explained.branch
+    })
+    // The answer streams in the tab: show it. Not awaited: the turn is running, and a slow or
+    // failing CLI must not hold up the editor; a failure reaches it as `revealFailed`.
+    void revealPanel().catch((error) =>
+      orca.panels.post('revealFailed', {
+        workspaceId,
+        message: error.message,
+        turnId,
+        ...(requestId ? { requestId } : {})
+      })
+    )
+    return { started: true }
   })
 
   orca.panels.handle('ask', async (input) => {
@@ -552,6 +743,74 @@ export default function activate(orca) {
     await save(current)
     post(current, true)
     return snapshot(current)
+  })
+
+  /** Shows the Code Explainer tab in Orca's right sidebar, through Orca's own CLI. */
+  async function revealPanel() {
+    try {
+      return await revealer.reveal()
+    } catch (error) {
+      orca.log(`could not show the Code Explainer tab: ${error.message}`)
+      throw hostError(
+        'unavailable',
+        `Could not show the Code Explainer tab (${error.code ?? 'error'}): ${error.message}`
+      )
+    }
+  }
+  orca.panels.handle('revealPanel', () => revealPanel())
+  orca.commands?.register('code-explainer.revealPanel', async () => {
+    const { pluginKey } = await revealPanel()
+    return `Showing the Code Explainer tab (${pluginKey}).`
+  })
+
+  // The tab follows the focused workspace; conversations are keyed by `workspace.list`'s id.
+  orca.panels.handle('focus', async (input) => {
+    const context =
+      input && 'context' in input ? input.context : await orca.host.call('workspace.readContext', {})
+    // Until the focus moves, the tab shows the conversation the last explain went to.
+    if (explained && explained.contextKey === contextKey(context)) {
+      const { workspaceId, name, branch } = explained
+      return { workspaceId, name, branch, local: true }
+    }
+    explained = null
+    if (!context) {
+      return { workspaceId: null, name: null, branch: null, local: false }
+    }
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const candidates = focusCandidates(workspaces, context)
+    const row = candidates[0]
+    if (!row) {
+      return {
+        workspaceId: context.workspaceId ?? null,
+        name: context.displayName ?? null,
+        branch: context.branch ?? null,
+        local: false
+      }
+    }
+    return {
+      workspaceId: row.id,
+      name: row.name ?? context.displayName ?? null,
+      branch: row.branch ?? context.branch ?? null,
+      local: !row.hostId || row.hostId === 'local'
+    }
+  })
+
+  orca.panels.handle('stepLines', async (input) => {
+    if (typeof input?.workspaceId !== 'string') {
+      throw hostError('invalid_params', 'workspaceId is required.')
+    }
+    const lines =
+      Array.isArray(input.lines) &&
+      input.lines.length === 2 &&
+      input.lines.every((line) => Number.isInteger(line) && line >= 1)
+        ? [input.lines[0], input.lines[1]]
+        : null
+    orca.panels.post('stepLines', {
+      workspaceId: input.workspaceId,
+      relativePath: typeof input.relativePath === 'string' ? input.relativePath : null,
+      lines
+    })
+    return { sent: true }
   })
 
   orca.panels.handle('state', async (input) => {

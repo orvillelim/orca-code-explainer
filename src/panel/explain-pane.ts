@@ -1,7 +1,7 @@
 import { answerBody, type AnswerContext } from './answer-markdown'
 import type { ConversationSnapshot, Provider, Turn } from '../models/protocol'
-import { SUGGESTIONS } from '../shared/constants.mjs'
-import { SOURCE_FIRST_HINT, selectionLabel } from './panel-view'
+import { SOURCE_FIRST_HINT, SUGGESTIONS } from '../shared/constants.mjs'
+import { selectionLabel } from './panel-view'
 
 export type ExplainPaneActions = {
   /** `shown` is what the transcript shows for a long prompt, such as a suggestion's label. */

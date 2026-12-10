@@ -1,5 +1,4 @@
-/** What the editor says when the sidebar could not be switched to the tab by itself. */
-export const REVEAL_FAILED_NOTICE = 'Answer is in the Code Explainer tab in the right sidebar.'
+import { REVEAL_FAILED_NOTICE } from '../shared/constants.mjs'
 
 /**
  * A one-line note over the editor's corner: why an explain did not start, or that its answer is

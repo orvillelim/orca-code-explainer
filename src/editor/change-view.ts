@@ -1,11 +1,10 @@
 // What the change marks say and where they move, without Monaco or the DOM: tested in Node.
 import { blockLines, type ChangeBlock } from '../shared/line-diff.mjs'
 import type { ChangeBlockRequest, ExplainSelection, FileBase } from '../models/protocol'
+import { MAX_CHANGE_BLOCKS } from '../shared/constants.mjs'
 
 /** A request from the frame to the worker is at most 64 KiB of JSON; this leaves room for the rest. */
 export const REQUEST_MAX_BYTES = 60 * 1024
-/** At most this many blocks go with one explain; the worker refuses more. */
-export const MAX_CHANGE_BLOCKS = 50
 
 /** Why there are no marks, in one line, or null when the marks (or no changes) are shown. */
 export function baseNote(base: FileBase): string | null {

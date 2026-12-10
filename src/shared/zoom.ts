@@ -4,11 +4,7 @@ import {
   nextEditorFontZoomLevel,
   type EditorZoomDirection
 } from '../../vendor/orca/src/shared/editor/editor-font-zoom'
-
-/** Orca's default editor font size, which zoom level 0 means. */
-export const BASE_FONT_SIZE = 13
-/** Scroll distance per zoom step, so a trackpad pinch does not jump several sizes at once. */
-const WHEEL_STEP_PX = 40
+import { BASE_FONT_SIZE, WHEEL_STEP_PX, ZOOM_KEY_CODES } from './constants.mjs'
 
 export type Zoom = {
   zoom(direction: EditorZoomDirection): void
@@ -70,13 +66,13 @@ function zoomKey(event: KeyboardEvent): EditorZoomDirection | null {
     return null
   }
   // Why `code`: Option changes `key` on macOS (Option + `=` types `≠`).
-  if (event.code === 'Equal' || event.code === 'NumpadAdd') {
+  if (ZOOM_KEY_CODES.in.includes(event.code)) {
     return 'in'
   }
-  if (event.code === 'Minus' || event.code === 'NumpadSubtract') {
+  if (ZOOM_KEY_CODES.out.includes(event.code)) {
     return 'out'
   }
-  return event.code === 'Digit0' || event.code === 'Numpad0' ? 'reset' : null
+  return ZOOM_KEY_CODES.reset.includes(event.code) ? 'reset' : null
 }
 
 /**

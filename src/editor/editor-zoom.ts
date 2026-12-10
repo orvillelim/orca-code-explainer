@@ -1,7 +1,6 @@
 import type { editor } from 'monaco-editor'
-import { BASE_FONT_SIZE, listenForZoom, persistedZoom } from '../shared/zoom'
-
-export { BASE_FONT_SIZE }
+import { BASE_FONT_SIZE } from '../shared/constants.mjs'
+import { listenForZoom, persistedZoom } from '../shared/zoom'
 
 /** Scales the selection menu with the editor's font size. */
 export function setHintScale(fontSize: number): void {

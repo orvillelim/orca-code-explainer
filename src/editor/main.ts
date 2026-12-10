@@ -1,7 +1,7 @@
 import './editor.css'
 import { monaco } from '../shared/monaco-setup'
 import { blockLines } from '../shared/line-diff.mjs'
-import { captureSelection, CURSOR_IN_CHANGE, installExplainMenu } from './selection-action'
+import { captureSelection, installExplainMenu } from './selection-action'
 import {
   capBlocks,
   debounced,
@@ -13,8 +13,9 @@ import {
 import { installChangeMarks } from './change-marks'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { followOrcaTypography } from './editor-typography'
-import { BASE_FONT_SIZE, installEditorZoom, setHintScale } from './editor-zoom'
-import { createEditorNotice, REVEAL_FAILED_NOTICE } from './editor-notice'
+import { installEditorZoom, setHintScale } from './editor-zoom'
+import { createEditorNotice } from './editor-notice'
+import { BASE_FONT_SIZE, CURSOR_IN_CHANGE, REVEAL_FAILED_NOTICE } from '../shared/constants.mjs'
 import { registerGodotLanguages } from '../shared/godot-languages'
 import { rememberLanguage, rememberedLanguage } from './language-memory'
 import type { ExplainMode, ExplainSelection, LocatedFile, StepLines } from '../models/protocol'

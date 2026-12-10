@@ -1,4 +1,5 @@
-import { BASE_FONT_SIZE, listenForZoom, persistedZoom, type Zoom } from '../shared/zoom'
+import { BASE_FONT_SIZE } from '../shared/constants.mjs'
+import { listenForZoom, persistedZoom, type Zoom } from '../shared/zoom'
 
 /**
  * The tab's own zoom: the conversation scales as a whole, as a browser zoom does. Cmd/Ctrl +

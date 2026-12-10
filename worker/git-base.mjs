@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process'
 import { realpath, stat } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
+import { SPAWN_ERRORS } from '../src/shared/constants.mjs'
 import { isSecretFile, projectFile } from './project-reader.mjs'
 
 /** The largest committed text sent to the editor: answers to the frame are at most 1 MiB of JSON. */
@@ -15,8 +16,6 @@ export const GIT_TIMEOUT_MS = 5_000
 const LIST_MAX_BYTES = 4 * 1024 * 1024
 /** How many repositories deep a file may sit (a submodule inside a submodule). */
 const NESTED_MAX = 3
-/** `execFile` codes that mean git could not start at all. */
-const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'ENOTDIR'])
 
 /**
  * How a file relates to the last commit. `not-git`, `ignored` and `unavailable` carry a reason;

@@ -7,13 +7,13 @@ import {
   debounced,
   fitExplainInput,
   lastSelectedLine,
-  MAX_CHANGE_BLOCKS,
   rateLimit,
   REQUEST_MAX_BYTES,
   stepBlock,
   unlocatedBase
 } from '../src/editor/change-view.ts'
 import { selectionLabel } from '../src/panel/panel-view.ts'
+import { MAX_CHANGE_BLOCKS } from '../src/shared/constants.mjs'
 import { diffLines } from '../src/shared/line-diff.mjs'
 
 test('the control reads "Change n of m", or the count when the cursor is in no block', () => {

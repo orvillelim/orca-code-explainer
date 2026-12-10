@@ -7,13 +7,12 @@ import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SPAWN_ERRORS } from '../src/shared/constants.mjs'
 
 /** Where Orca's own CLI lives on macOS. Tried first: Orca starts the worker with a short PATH. */
 export const ORCA_APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
 /** How long one CLI call may take before it counts as failed: showing a tab is quick or broken. */
 export const CLI_TIMEOUT_MS = 5_000
-/** `execFile` codes that mean the binary could not start, so the next candidate is tried. */
-const SPAWN_ERRORS = new Set(['ENOENT', 'EACCES', 'ENOTDIR'])
 
 /** A CLI failure the editor can show: `code` is the CLI's error code or one of ours. */
 export class CliError extends Error {

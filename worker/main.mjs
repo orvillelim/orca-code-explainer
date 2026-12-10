@@ -15,6 +15,7 @@ import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
+import { MAX_CHANGE_BLOCKS } from '../src/shared/constants.mjs'
 import { contextKey } from '../src/workspace-change-listener.mjs'
 import { fingerprintText } from '../src/text-fingerprint.mjs'
 
@@ -90,8 +91,6 @@ const TURNS_KEPT = 30
 const TURN_TEXT_MAX = 48_000
 const TOOLS_KEPT = 40
 const PROVIDERS = new Set(['claude', 'codex'])
-/** A change explained at once: at most this many blocks. */
-const MAX_CHANGE_BLOCKS = 50
 
 /** Live agent runs and the MCP server, so `deactivate` can end them. */
 const live = { runs: new Set(), mcp: null }

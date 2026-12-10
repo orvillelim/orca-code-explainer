@@ -223,7 +223,7 @@ Code Explainer tab (right sidebar) ◄── streamed answer ◄── claude / 
   - `explain-pane.ts` and `answer-markdown.ts` render the conversation.
   - `walkthrough.ts` and `mermaid-runtime.ts` draw the interactive flowchart.
 - **`src/models/`:** `protocol.ts`, the types of the messages between the editor, the tab and the worker.
-- **`src/shared/`:** Monaco setup, Godot grammars, zoom and colors used by both.
+- **`src/shared/`:** Monaco setup, Godot grammars, zoom and colors used by both, and `constants.mjs`: the fixed values more than one file uses, and the zoom's.
 - **`src/explain-modes.mjs`:** the instructions for each of the four actions, in one place.
 - **`worker/`:**
   - `main.mjs` handles conversations and finds the file by its content, since Orca doesn't give plugins the path.

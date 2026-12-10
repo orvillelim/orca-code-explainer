@@ -19,13 +19,6 @@ export function placeholderFor(state: Placeholder): string {
   }
 }
 
-/**
- * Under the empty conversation: why highlighting code in a common file can show no menu. Orca keeps
- * these types for its own Source editor and opens them there first, in every new tab.
- */
-export const SOURCE_FIRST_HINT =
-  'Orca opens .ts, .js, .json, .md and similar files in Source first. Pick Code Explainer beside Source at the top of the file\'s tab.'
-
 /** The header's title: the workspace's name, with its branch when that tells checkouts apart. */
 export function workspaceTitle(
   focused: { name: string | null; branch?: string | null },

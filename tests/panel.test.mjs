@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import activate, { deactivate } from '../worker/main.mjs'
 import { contextKey } from '../src/workspace-change-listener.mjs'
+import { SOURCE_FIRST_HINT } from '../src/shared/constants.mjs'
 import {
-  SOURCE_FIRST_HINT,
   createFocusTracker,
   placeholderFor,
   revealFailureIsStale,

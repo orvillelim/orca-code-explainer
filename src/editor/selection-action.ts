@@ -2,6 +2,7 @@ import type { editor, IPosition, Selection } from 'monaco-editor'
 import { monaco } from '../shared/monaco-setup'
 import type { ExplainSelection } from '../models/protocol'
 import { EXPLAIN_MODES, type ExplainMode } from '../explain-modes.mjs'
+import { CURSOR_IN_CHANGE } from '../shared/constants.mjs'
 
 /** Why 48 KiB: the frame-to-worker request carries at most 64 KiB of JSON. */
 const MAX_SELECTION_CHARS = 48 * 1024
@@ -41,9 +42,6 @@ export function captureSelection(
     trimmed: text.length > MAX_SELECTION_CHARS
   }
 }
-
-/** Context key: the cursor is in a block changed since the last commit (set by main.ts). */
-export const CURSOR_IN_CHANGE = 'codeExplainerCursorInChange'
 
 type MenuItem = {
   mode: ExplainMode

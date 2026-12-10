@@ -247,33 +247,33 @@
   "icon": "media/icon.png",
   "cover": {
     "path": "media/cover.png",
-    "alt": "Code Explainer: the selection menu with Explain, Break it down, Call hierarchy and Interactive, next to an interactive flowchart of a loop."
+    "alt": "Code Explainer: the editor at full width with changed lines marked, and an Interactive flowchart in the Code Explainer tab in Orca's right sidebar."
   },
   "screenshots": [
     {
-      "path": "media/screenshots/1-menu.png",
-      "alt": "A loop selected in the editor with the stacked menu open: Explain, Break it down, Call hierarchy and Interactive, each with its shortcut.",
-      "caption": "Highlight code, pick one of four ways to explain it"
+      "path": "media/screenshots/explain-change-dark.png",
+      "alt": "The editor with change marks and the selection menu: As a change, then Explain, Break it down, Call hierarchy and Interactive, each with its shortcut.",
+      "caption": "Highlight code, or put the cursor in a change, and pick one of four ways to explain it"
     },
     {
       "path": "media/screenshots/2-explain.png",
-      "alt": "The explain pane showing a high-level overview of the selected loop: In short, What it is for, Where it fits, Inputs and outputs, Ask next.",
-      "caption": "Explain: a quick overview of what the code is for"
+      "alt": "The editor at full width with changed lines marked, and an Explain answer in the Code Explainer tab: Where it fits, Inputs and outputs, Ask next.",
+      "caption": "Explain: what the code is for, in the Code Explainer tab"
     },
     {
       "path": "media/screenshots/3-call-hierarchy.png",
-      "alt": "The explain pane showing a text call tree of the selected loop with file and line notes.",
+      "alt": "A Call hierarchy answer in the Code Explainer tab: the end of the call tree and how the flow works, with file and line references.",
       "caption": "Call hierarchy: who calls what, as a tree"
     },
     {
       "path": "media/screenshots/4-interactive-steps.png",
-      "alt": "An interactive flowchart of the loop at step 4 of 8, with the active boxes highlighted and the variable values listed.",
+      "alt": "An Interactive answer for a hashing loop in the Code Explainer tab: a flowchart with the first step's boxes highlighted, and a short note on how the loop works.",
       "caption": "Interactive: step through the code as a flowchart"
     },
     {
       "path": "media/screenshots/5-interactive-state.png",
-      "alt": "The interactive flowchart switched to the state iteration 3, with lines 3 to 7 highlighted in the editor.",
-      "caption": "Jump between states; the editor highlights each step\u2019s lines"
+      "alt": "An Interactive answer for a whole function in the Code Explainer tab: a flowchart from the start values through the loop to the return.",
+      "caption": "Interactive works on a whole function too, from the first line to the return"
     }
   ]
 }

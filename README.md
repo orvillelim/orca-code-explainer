@@ -5,8 +5,7 @@
 <p align="center">Agentic code explainer for Orca<br>
 a quick <b>overview</b>, a piece-by-piece <b>breakdown</b>, a <b>call hierarchy</b>, or an <b>interactive flowchart</b> you step through.</p>
 
-<!-- Screenshots of the new layout (editor + Code Explainer tab, light and dark) are pending; the old ones showed the pane beside the code and were taken out. -->
-<p align="center"><img src="media/screenshots/tab-dark.png" width="300" alt="The Code Explainer tab in Orca's right sidebar at 300 px, showing the end of an Interactive answer: a flowchart of the selected function and the explanation below it, with suggested questions and the follow-up box."></p>
+![Code Explainer: a file open at full width in the Code Explainer editor with its changed lines marked, and an Interactive flowchart of its loop in the Code Explainer tab in Orca's right sidebar.](media/cover.png)
 
 Code Explainer is a plugin for [Orca](https://github.com/stablyai/orca). It adds a code editor with a selection menu. Highlight code and pick one of four actions. The answer appears in the **Code Explainer tab** in Orca's right sidebar, written by the agent you already use (Claude Code or Codex), and your code keeps the editor's full width. The agent can read the rest of your project to give context, but it can't change anything.
 
@@ -22,6 +21,8 @@ A short, high-level overview, with no line-by-line walkthrough. It opens with a 
 - **Where it fits:** who calls or uses it and what it relies on, with file paths.
 - **Inputs and outputs:** what goes in, what comes out, and any side effects.
 - **Ask next:** three follow-up questions you can click to ask.
+
+![An Explain answer in the Code Explainer tab, next to the editor at full width with its changed lines marked.](media/screenshots/2-explain.png)
 
 ### ≡ Break it down: how does each piece work? (`⌘⌥B`)
 
@@ -59,6 +60,8 @@ A text call tree from the entry point that reaches your selection down to everyt
          └─ return count                 ← :12
 ```
 
+![A Call hierarchy answer in the Code Explainer tab: the end of the call tree and how the flow works, with file and line references.](media/screenshots/3-call-hierarchy.png)
+
 ### ▶ Interactive: how does it run, step by step? (`⌘⌥I`)
 
 A flowchart of the selected code that you step through like a debugger, without running anything:
@@ -66,6 +69,10 @@ A flowchart of the selected code that you step through like a debugger, without 
 - **◀ Prev / Next ▶** (or the arrow keys) move through the steps in execution order.
 - **State buttons** jump between the situations worth comparing, such as `iteration 1: item 2`, `iteration 2: item -1` (where `continue` fires) or `iteration 3: item 7` (where `break` fires).
 - At each step, the active boxes light up, a note says **why** it happens, a table shows the **variable values** (changed values highlighted), and the matching **lines light up in your editor**.
+
+| A loop | A whole function |
+| --- | --- |
+| ![An Interactive flowchart of a hashing loop with the first step's boxes highlighted.](media/screenshots/4-interactive-steps.png) | ![An Interactive flowchart of a whole function, from the start values through the loop to the return.](media/screenshots/5-interactive-state.png) |
 
 ### Which one should I use?
 
@@ -99,6 +106,8 @@ New files (untracked, or a repository with no commits yet) show every line as ad
 ## The Code Explainer tab
 
 Answers live in their own tab in Orca's right sidebar, with the lightbulb icon, in the same row as Explorer, Agents, Source Control and Checks. Orca puts plugin tabs after its own, so it sits at the end of the row.
+
+<p align="center"><img src="media/screenshots/tab-dark.png" width="300" alt="The Code Explainer tab in Orca's right sidebar at 300 px, showing the end of an Interactive answer: a flowchart of the selected function and the explanation below it, with suggested questions and the follow-up box."></p>
 
 - Picking an action in the editor switches the sidebar to the tab (opening the sidebar if it is closed) and the answer streams there. Orca's window isn't brought forward and keeps its focus.
 - The tab shows the focused workspace's conversation and follows you when you switch workspaces. You can open it any time from the sidebar, or with **Code Explainer: Show the Code Explainer tab** in the command palette.

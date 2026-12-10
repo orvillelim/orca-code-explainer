@@ -11,7 +11,7 @@ const IMPORT_DEPTH_MAX = 8
 
 /**
  * The request for one menu action: its instructions, then where the code is and the code itself.
- * @param {import('../src/protocol').ExplainSelection} selection
+ * @param {import('../src/models/protocol').ExplainSelection} selection
  * @param {import('../src/explain-modes.mjs').ExplainMode} mode
  */
 export function formatExplanationRequest(selection, mode) {
@@ -87,7 +87,7 @@ function describeBlock(block, index, total) {
  * The request for a menu action "as a change": the mode's change instructions, where the change
  * is, each block's old lines (read from HEAD by the worker) and new lines, then the selection and
  * its surroundings as in `formatExplanationRequest`.
- * @param {import('../src/protocol').ExplainSelection} selection
+ * @param {import('../src/models/protocol').ExplainSelection} selection
  * @param {{ status: string, basePath?: string, omitted?: number, blocks: { oldStart: number, oldLines: number, newStart: number, newLines: number, oldText: string, newText: string, trimmed: boolean }[] }} change
  * @param {import('../src/explain-modes.mjs').ExplainMode} mode
  */

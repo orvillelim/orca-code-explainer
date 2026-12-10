@@ -1,6 +1,6 @@
 // What the change marks say and where they move, without Monaco or the DOM: tested in Node.
 import { blockLines, type ChangeBlock } from '../shared/line-diff.mjs'
-import type { ChangeBlockRequest, ExplainSelection, FileBase } from '../protocol'
+import type { ChangeBlockRequest, ExplainSelection, FileBase } from '../models/protocol'
 
 /** A request from the frame to the worker is at most 64 KiB of JSON; this leaves room for the rest. */
 export const REQUEST_MAX_BYTES = 60 * 1024

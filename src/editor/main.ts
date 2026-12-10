@@ -17,7 +17,7 @@ import { BASE_FONT_SIZE, installEditorZoom, setHintScale } from './editor-zoom'
 import { createEditorNotice, REVEAL_FAILED_NOTICE } from './editor-notice'
 import { registerGodotLanguages } from '../shared/godot-languages'
 import { rememberLanguage, rememberedLanguage } from './language-memory'
-import type { ExplainMode, ExplainSelection, LocatedFile, StepLines } from '../protocol'
+import type { ExplainMode, ExplainSelection, LocatedFile, StepLines } from '../models/protocol'
 
 function byId(id: string): HTMLElement {
   const node = document.getElementById(id)

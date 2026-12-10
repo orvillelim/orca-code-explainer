@@ -1,6 +1,6 @@
 import type { editor, IPosition, Selection } from 'monaco-editor'
 import { monaco } from '../shared/monaco-setup'
-import type { ExplainSelection } from '../protocol'
+import type { ExplainSelection } from '../models/protocol'
 import { EXPLAIN_MODES, type ExplainMode } from '../explain-modes.mjs'
 
 /** Why 48 KiB: the frame-to-worker request carries at most 64 KiB of JSON. */

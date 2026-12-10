@@ -11,7 +11,7 @@ import {
   modelLines,
   type ChangeBlock
 } from '../shared/line-diff.mjs'
-import type { FileBase } from '../protocol'
+import type { FileBase } from '../models/protocol'
 import { fingerprintText } from '../text-fingerprint.mjs'
 import { baseNote, changeLabel, stepBlock } from './change-view'
 

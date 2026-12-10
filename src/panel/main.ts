@@ -19,7 +19,7 @@ import type {
   FocusedWorkspace,
   Provider,
   WorkspaceContext
-} from '../protocol'
+} from '../models/protocol'
 
 registerGodotLanguages()
 

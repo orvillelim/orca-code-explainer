@@ -1,5 +1,6 @@
 import { answerBody, type AnswerContext } from './answer-markdown'
-import { SUGGESTIONS, type ConversationSnapshot, type Provider, type Turn } from '../protocol'
+import type { ConversationSnapshot, Provider, Turn } from '../models/protocol'
+import { SUGGESTIONS } from '../shared/constants.mjs'
 import { SOURCE_FIRST_HINT, selectionLabel } from './panel-view'
 
 export type ExplainPaneActions = {

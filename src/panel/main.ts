@@ -3,7 +3,7 @@
 // worker holds every conversation; this page asks for one's `state` and redraws on each
 // `conversation` post, so a page Orca reloads loses nothing.
 import './panel.css'
-import { contextKey } from '../focus-key.mjs'
+import { contextKey } from '../workspace-change-listener.mjs'
 import { registerGodotLanguages } from '../shared/godot-languages'
 import { createExplainPane } from './explain-pane'
 import { installPaneZoom } from './panel-zoom'

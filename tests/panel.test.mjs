@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import activate, { deactivate } from '../worker/main.mjs'
-import { contextKey } from '../src/focus-key.mjs'
+import { contextKey } from '../src/workspace-change-listener.mjs'
 import {
   SOURCE_FIRST_HINT,
   createFocusTracker,

@@ -15,7 +15,7 @@ import { createPanelRevealer } from './orca-cli.mjs'
 import { fileHasText, locateFile, projectFile, readProjectText } from './project-reader.mjs'
 import { createWorkspaceMcp } from './workspace-mcp.mjs'
 import { EXPLAIN_MODES, isExplainMode } from '../src/explain-modes.mjs'
-import { contextKey } from '../src/focus-key.mjs'
+import { contextKey } from '../src/workspace-change-listener.mjs'
 import { fingerprintText } from '../src/text-fingerprint.mjs'
 
 const MANIFEST = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
